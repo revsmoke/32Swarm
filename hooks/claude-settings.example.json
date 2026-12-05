@@ -1,0 +1,96 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -x '/path/to/32Swarm/hooks/claude-hook.sh' ] || '/path/to/32Swarm/hooks/claude-hook.sh'",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -x '/path/to/32Swarm/hooks/claude-hook.sh' ] || '/path/to/32Swarm/hooks/claude-hook.sh'",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -x '/path/to/32Swarm/hooks/claude-hook.sh' ] || '/path/to/32Swarm/hooks/claude-hook.sh'",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -x '/path/to/32Swarm/hooks/claude-hook.sh' ] || '/path/to/32Swarm/hooks/claude-hook.sh'",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -x '/path/to/32Swarm/hooks/claude-hook.sh' ] || '/path/to/32Swarm/hooks/claude-hook.sh'",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -x '/path/to/32Swarm/hooks/claude-hook.sh' ] || '/path/to/32Swarm/hooks/claude-hook.sh'",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -x '/path/to/32Swarm/hooks/claude-hook.sh' ] || '/path/to/32Swarm/hooks/claude-hook.sh'",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -x '/path/to/32Swarm/hooks/claude-hook.sh' ] || '/path/to/32Swarm/hooks/claude-hook.sh'",
+            "timeout": 2
+          }
+        ]
+      }
+    ]
+  }
+}

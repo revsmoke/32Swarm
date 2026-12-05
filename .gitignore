@@ -1,0 +1,27 @@
+# Build & tool caches
+.pio/
+.vscode/
+.playwright-cli/
+coverage/
+companion/dist/
+node_modules/
+companion/node_modules/
+*.pyc
+__pycache__/
+
+# OS & logs
+.DS_Store
+*.log
+
+# Secrets, local state & backups
+.env
+.env.*
+*.key
+*.pem
+network.json
+*.bak*
+hooks/.disabled
+.disabled
+
+# Internal local session plan
+PLAN.md

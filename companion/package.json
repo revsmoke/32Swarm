@@ -1,0 +1,25 @@
+{
+  "name": "swarm-faces-companion",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Mac Companion Daemon and Web HUD for ESP32-C3 OLED Swarm Faces",
+  "scripts": {
+    "dev": "tsx src/cli.ts",
+    "start": "tsx src/cli.ts",
+    "mock": "MOCK_SWARM=1 tsx src/cli.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "serialport": "^13.0.0",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/ws": "^8.5.14",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^3.0.5"
+  }
+}

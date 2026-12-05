@@ -1,0 +1,321 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+VERSION="1.0.0"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DISABLE_FILE="${SWARM_FACES_DISABLE_FILE:-$SCRIPT_DIR/.disabled}"
+BASE_URL="${SWARM_FACES_URL:-http://127.0.0.1:4242}"
+BASE_URL="${BASE_URL%/}"
+
+show_help() {
+  cat <<'EOF'
+swarm-face - Control ESP32-C3 OLED Swarm Faces from the terminal
+
+Usage:
+  swarm-face set <agent> <mood> [subtext] [--slot N] [--session ID]
+  swarm-face run <agent> [--slot N] [--session ID] -- <command...>
+  swarm-face broadcast <mood> [label] [subtext]
+  swarm-face clear
+  swarm-face identify <mac-or-slot>
+  swarm-face demo <start|stop>
+  swarm-face hooks <on|off|status>
+  swarm-face status [--json]
+
+Moods:
+  idle | thinking | coding | needs_input | done | error | sleep
+
+Flags:
+  -h, --help      Show this help
+  -v, --version   Show version
+
+Environment:
+  SWARM_FACES_URL           Companion base URL (default: http://127.0.0.1:4242)
+  SWARM_FACES_DISABLE_FILE  Override kill-switch sentinel path (default: hooks/.disabled)
+EOF
+}
+
+build_json() {
+  if command -v node >/dev/null 2>&1; then
+    node -e '
+      const args = process.argv.slice(1);
+      const out = {};
+      for (let i = 0; i < args.length; i += 2) {
+        const key = args[i];
+        const val = args[i + 1];
+        if (val === undefined || val === "") continue;
+        if (key === "slot") out[key] = Number(val);
+        else if (key === "identify") out[key] = val === "true";
+        else out[key] = val;
+      }
+      process.stdout.write(JSON.stringify(out));
+    ' -- "$@"
+  elif command -v python3 >/dev/null 2>&1; then
+    python3 -c '
+import json, sys
+args = sys.argv[1:]
+out = {}
+for i in range(0, len(args), 2):
+    k = args[i]
+    v = args[i + 1] if i + 1 < len(args) else ""
+    if v == "":
+        continue
+    if k == "slot":
+        out[k] = int(v)
+    elif k == "identify":
+        out[k] = v == "true"
+    else:
+        out[k] = v
+sys.stdout.write(json.dumps(out))
+' "$@"
+  else
+    echo "Error: node or python3 is required for safe JSON encoding" >&2
+    exit 1
+  fi
+}
+
+post_json() {
+  local path="$1"
+  local payload="$2"
+  local fail_open="${3:-false}"
+  if [[ "$fail_open" == "true" ]]; then
+    curl -sS --connect-timeout 1 --max-time 2 \
+      -X POST -H "Content-Type: application/json" \
+      --data-binary "$payload" -- "${BASE_URL}${path}" >/dev/null 2>&1 || true
+  else
+    curl -fsS --connect-timeout 1 --max-time 2 \
+      -X POST -H "Content-Type: application/json" \
+      --data-binary "$payload" -- "${BASE_URL}${path}"
+  fi
+}
+
+cmd_set() {
+  local slot="" session=""
+  local pos=()
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --slot)    [[ $# -ge 2 ]] || { echo "Error: --slot requires a value" >&2; exit 1; }; slot="$2"; shift 2 ;;
+      --session) [[ $# -ge 2 ]] || { echo "Error: --session requires a value" >&2; exit 1; }; session="$2"; shift 2 ;;
+      -h|--help) show_help; exit 0 ;;
+      -*)        echo "Error: Unknown flag '$1'" >&2; exit 1 ;;
+      *)         pos+=("$1"); shift ;;
+    esac
+  done
+
+  if [[ ${#pos[@]} -lt 2 ]]; then
+    echo "Usage: swarm-face set <agent> <mood> [subtext] [--slot N] [--session ID]" >&2
+    exit 1
+  fi
+
+  local agent="${pos[0]}"
+  local mood="${pos[1]}"
+  local subtext="${pos[2]:-}"
+  local payload
+  payload="$(build_json agent "$agent" state "$mood" subtext "$subtext" slot "$slot" sessionId "$session")"
+  post_json "/api/agent" "$payload" false >/dev/null
+}
+
+cmd_run() {
+  if [[ $# -lt 1 ]]; then
+    echo "Usage: swarm-face run <agent> [--slot N] [--session ID] -- <command...>" >&2
+    exit 1
+  fi
+  local agent="$1"; shift
+  local slot="" session=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --slot)    [[ $# -ge 2 ]] || { echo "Error: --slot requires a value" >&2; exit 1; }; slot="$2"; shift 2 ;;
+      --session) [[ $# -ge 2 ]] || { echo "Error: --session requires a value" >&2; exit 1; }; session="$2"; shift 2 ;;
+      --)        shift; break ;;
+      -h|--help) show_help; exit 0 ;;
+      -*)        echo "Error: Unknown flag '$1'" >&2; exit 1 ;;
+      *)         break ;;
+    esac
+  done
+
+  if [[ $# -lt 1 ]]; then
+    echo "Error: missing command after '--'" >&2
+    exit 1
+  fi
+
+  local cmd_name
+  cmd_name="$(basename -- "$1")"
+  local start_payload
+  start_payload="$(build_json agent "$agent" state "coding" subtext "$cmd_name" slot "$slot" sessionId "$session")"
+  post_json "/api/agent" "$start_payload" true
+
+  local rc=0
+  set +e
+  "$@"
+  rc=$?
+  set -e
+
+  local end_mood="done"
+  local end_sub="${cmd_name} ok"
+  if [[ "$rc" -ne 0 ]]; then
+    end_mood="error"
+    end_sub="${cmd_name} exit ${rc}"
+  fi
+  local end_payload
+  end_payload="$(build_json agent "$agent" state "$end_mood" subtext "$end_sub" slot "$slot" sessionId "$session")"
+  post_json "/api/agent" "$end_payload" true
+
+  exit "$rc"
+}
+
+cmd_broadcast() {
+  if [[ $# -lt 1 ]]; then
+    echo "Usage: swarm-face broadcast <mood> [label] [subtext]" >&2
+    exit 1
+  fi
+  local mood="$1"
+  local label="${2:-}"
+  local subtext="${3:-}"
+  local payload
+  payload="$(build_json mood "$mood" label "$label" subtext "$subtext")"
+  post_json "/api/swarm/broadcast" "$payload" false >/dev/null
+}
+
+cmd_identify() {
+  if [[ $# -lt 1 ]]; then
+    echo "Usage: swarm-face identify <mac-or-slot>" >&2
+    exit 1
+  fi
+  local target="$1"
+  local mac="$target"
+
+  if [[ "$target" =~ ^[0-9]+$ ]]; then
+    local boards_json
+    boards_json="$(curl -fsS --connect-timeout 1 --max-time 2 -- "${BASE_URL}/api/boards")"
+    if command -v node >/dev/null 2>&1; then
+      mac="$(printf '%s' "$boards_json" | node -e '
+        const data = JSON.parse(require("fs").readFileSync(0, "utf8"));
+        const slot = Number(process.argv[1]);
+        const b = (data.boards || []).find((x) => x.slot === slot);
+        if (b && b.mac) process.stdout.write(b.mac);
+      ' -- "$target")"
+    else
+      mac="$(printf '%s' "$boards_json" | python3 -c '
+import json, sys
+data = json.load(sys.stdin)
+slot = int(sys.argv[1])
+for b in data.get("boards", []):
+    if b.get("slot") == slot and b.get("mac"):
+        sys.stdout.write(b["mac"])
+        break
+' "$target")"
+    fi
+    if [[ -z "$mac" ]]; then
+      echo "Error: No board found at slot $target" >&2
+      exit 1
+    fi
+  fi
+
+  local encoded_mac="${mac//:/%3A}"
+  local payload
+  payload="$(build_json identify true)"
+  post_json "/api/boards/${encoded_mac}/state" "$payload" false >/dev/null
+}
+
+cmd_clear() {
+  post_json "/api/boards/clear" "{}" false >/dev/null
+}
+
+cmd_demo() {
+  local action="${1:-}"
+  case "$action" in
+    start) post_json "/api/demo/start" "{}" false >/dev/null ;;
+    stop)  post_json "/api/demo/stop" "{}" false >/dev/null ;;
+    *)     echo "Usage: swarm-face demo <start|stop>" >&2; exit 1 ;;
+  esac
+}
+
+cmd_hooks() {
+  local action="${1:-status}"
+  case "$action" in
+    off)
+      mkdir -p "$(dirname "$DISABLE_FILE")"
+      : > "$DISABLE_FILE"
+      echo "Swarm Faces hooks: disabled ($DISABLE_FILE)"
+      ;;
+    on)
+      rm -f "$DISABLE_FILE"
+      echo "Swarm Faces hooks: enabled"
+      ;;
+    status)
+      if [[ -f "$DISABLE_FILE" ]]; then
+        echo "Swarm Faces hooks: disabled ($DISABLE_FILE)"
+      else
+        echo "Swarm Faces hooks: enabled"
+      fi
+      ;;
+    *)
+      echo "Usage: swarm-face hooks <on|off|status>" >&2
+      exit 1
+      ;;
+  esac
+}
+
+cmd_status() {
+  local raw_json=false
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --json)    raw_json=true; shift ;;
+      -h|--help) show_help; exit 0 ;;
+      *)         echo "Error: Unknown flag '$1'" >&2; exit 1 ;;
+    esac
+  done
+
+  local data
+  data="$(curl -fsS --connect-timeout 1 --max-time 2 -- "${BASE_URL}/api/boards")"
+  if [[ "$raw_json" == true ]]; then
+    printf '%s\n' "$data"
+    return
+  fi
+
+  if command -v node >/dev/null 2>&1; then
+    printf '%s' "$data" | node -e '
+      const d = JSON.parse(require("fs").readFileSync(0, "utf8"));
+      const boards = d.boards || [];
+      const mode = d.transport ? `${d.transport.mode}:${d.transport.port}` : "unknown";
+      console.log(`Swarm Faces (${boards.length} boards, transport=${mode}, demo=${d.demoRunning ? "on" : "off"})`);
+      if (!boards.length) process.exit(0);
+      console.log("SLOT  ROLE       MAC                MOOD         LABEL           SESSION      SUBTEXT");
+      for (const b of boards) {
+        const line = [
+          ("#" + b.slot).padEnd(5),
+          String(b.role || "").padEnd(10),
+          String(b.mac || "").padEnd(18),
+          String(b.mood || "").padEnd(12),
+          String(b.label || "-").slice(0, 15).padEnd(15),
+          String(b.sessionId ? b.sessionId.slice(-10) : "-").padEnd(12),
+          String(b.subtext || ""),
+        ].join(" ");
+        console.log(line);
+      }
+    '
+  else
+    printf '%s\n' "$data"
+  fi
+}
+
+if [[ $# -lt 1 ]]; then
+  show_help
+  exit 0
+fi
+
+SUBCMD="$1"
+shift
+
+case "$SUBCMD" in
+  -h|--help)    show_help; exit 0 ;;
+  -v|--version) echo "swarm-face $VERSION"; exit 0 ;;
+  set)          cmd_set "$@" ;;
+  run)          cmd_run "$@" ;;
+  broadcast)    cmd_broadcast "$@" ;;
+  clear)        cmd_clear "$@" ;;
+  identify)     cmd_identify "$@" ;;
+  demo)         cmd_demo "$@" ;;
+  hooks)        cmd_hooks "$@" ;;
+  status)       cmd_status "$@" ;;
+  *)            echo "Error: Unknown subcommand '$SUBCMD'" >&2; show_help >&2; exit 1 ;;
+esac

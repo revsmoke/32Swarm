@@ -1,0 +1,368 @@
+import { execFile } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir, networkInterfaces } from "node:os";
+import { dirname, join } from "node:path";
+import { SerialPort } from "serialport";
+import { sanitizeAscii, serializeDaemonCommand, type DaemonCommand } from "./protocol.js";
+
+export interface StoredNetworkConfig {
+  ssid: string;
+  pass: string;
+  url: string;
+  token: string;
+  updatedMs: number;
+}
+
+export interface PublicNetworkConfig {
+  ssid: string;
+  url: string;
+  hasPassword: boolean;
+  hasToken: boolean;
+  updatedMs: number;
+}
+
+export interface NetworkConfigPatch {
+  ssid?: string;
+  pass?: string;
+  url?: string;
+  token?: string;
+  clearPassword?: boolean;
+  clearToken?: boolean;
+}
+
+export interface TailscaleStatus {
+  installed: boolean;
+  running: boolean;
+  dnsName: string;
+  tailnetIp: string;
+  funnelActive: boolean;
+}
+
+export interface UsbBoardPort {
+  path: string;
+  serialNumber: string;
+  isConductor: boolean;
+}
+
+export interface UsbProvisionResult {
+  port: string;
+  ok: boolean;
+  method: "conductor" | "usb_direct" | "rejected";
+  message: string;
+}
+
+export interface SerialPortInfoLike {
+  path: string;
+  vendorId?: string;
+  serialNumber?: string;
+}
+
+export interface TempSerialPortLike {
+  isOpen: boolean;
+  write(data: string, cb?: (err?: Error | null) => void): boolean;
+  close(cb?: (err?: Error | null) => void): void;
+  on(event: "open", cb: () => void): this;
+  on(event: "data", cb: (chunk: Buffer | string) => void): this;
+  on(event: "error", cb: (err: Error) => void): this;
+}
+
+export interface NetworkAdminOptions {
+  configPath?: string;
+  envAuthToken?: string;
+  listSerialPorts?: () => Promise<SerialPortInfoLike[]>;
+  openTempPort?: (path: string) => TempSerialPortLike;
+  execCmd?: (cmd: string, args: string[], timeoutMs: number) => Promise<string>;
+}
+
+const DEFAULT_CONFIG: StoredNetworkConfig = {
+  ssid: "",
+  pass: "",
+  url: "",
+  token: "",
+  updatedMs: 0,
+};
+
+function normalizeMacSerialPath(portPath: string): string {
+  return portPath.replace(/^\/dev\/tty\./, "/dev/cu.");
+}
+
+function defaultExecCmd(cmd: string, args: string[], timeoutMs: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile(cmd, args, { timeout: timeoutMs, encoding: "utf8" }, (err, stdout) => {
+      if (err) reject(err);
+      else resolve(stdout);
+    });
+  });
+}
+
+export class NetworkAdminService {
+  private readonly configPath: string;
+  private readonly envAuthToken: string;
+  private readonly listSerialPorts: () => Promise<SerialPortInfoLike[]>;
+  private readonly openTempPort: (path: string) => TempSerialPortLike;
+  private readonly execCmd: (cmd: string, args: string[], timeoutMs: number) => Promise<string>;
+  private config: StoredNetworkConfig;
+
+  constructor(options: NetworkAdminOptions = {}) {
+    this.configPath =
+      options.configPath ??
+      process.env.SWARM_CONFIG_PATH ??
+      join(homedir(), ".config", "swarm-faces", "network.json");
+    this.envAuthToken = (options.envAuthToken ?? process.env.SWARM_AUTH_TOKEN ?? "").trim();
+    this.listSerialPorts = options.listSerialPorts ?? (() => SerialPort.list());
+    this.openTempPort =
+      options.openTempPort ??
+      ((path) => new SerialPort({ path, baudRate: 115200, autoOpen: true }) as unknown as TempSerialPortLike);
+    this.execCmd = options.execCmd ?? defaultExecCmd;
+    this.config = this.loadConfig();
+  }
+
+  private loadConfig(): StoredNetworkConfig {
+    if (!existsSync(this.configPath)) return { ...DEFAULT_CONFIG };
+    try {
+      const parsed = JSON.parse(readFileSync(this.configPath, "utf8")) as Partial<StoredNetworkConfig>;
+      return {
+        ssid: typeof parsed.ssid === "string" ? sanitizeAscii(parsed.ssid, 64) : "",
+        pass: typeof parsed.pass === "string" ? sanitizeAscii(parsed.pass, 64) : "",
+        url: typeof parsed.url === "string" ? sanitizeAscii(parsed.url, 128) : "",
+        token: typeof parsed.token === "string" ? sanitizeAscii(parsed.token, 128) : "",
+        updatedMs: typeof parsed.updatedMs === "number" ? parsed.updatedMs : 0,
+      };
+    } catch {
+      return { ...DEFAULT_CONFIG };
+    }
+  }
+
+  toPublicConfig(): PublicNetworkConfig {
+    return {
+      ssid: this.config.ssid,
+      url: this.config.url,
+      hasPassword: this.config.pass.length > 0,
+      hasToken: this.config.token.length > 0,
+      updatedMs: this.config.updatedMs,
+    };
+  }
+
+  getActiveAuthToken(): string {
+    return this.envAuthToken || this.config.token || "";
+  }
+
+  saveConfig(patch: NetworkConfigPatch): PublicNetworkConfig {
+    const next: StoredNetworkConfig = {
+      ssid: patch.ssid !== undefined ? sanitizeAscii(patch.ssid.trim(), 64) : this.config.ssid,
+      pass: patch.clearPassword
+        ? ""
+        : patch.pass !== undefined && patch.pass !== ""
+          ? sanitizeAscii(patch.pass, 64)
+          : this.config.pass,
+      url: patch.url !== undefined ? sanitizeAscii(patch.url.trim(), 128) : this.config.url,
+      token: patch.clearToken
+        ? ""
+        : patch.token !== undefined && patch.token.trim() !== ""
+          ? sanitizeAscii(patch.token.trim(), 128)
+          : this.config.token,
+      updatedMs: Date.now(),
+    };
+
+    const dir = dirname(this.configPath);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    try {
+      chmodSync(dir, 0o700);
+    } catch {
+      // Best effort on non-POSIX filesystems
+    }
+    writeFileSync(this.configPath, `${JSON.stringify(next, null, 2)}\n`, {
+      encoding: "utf8",
+      mode: 0o600,
+    });
+    try {
+      chmodSync(this.configPath, 0o600);
+    } catch {
+      // Best effort
+    }
+
+    this.config = next;
+    return this.toPublicConfig();
+  }
+
+  buildWifiConfigCommand(clear = false): DaemonCommand {
+    if (clear) {
+      return { type: "wifi_config", ssid: "", pass: "", url: "", token: "" };
+    }
+    return {
+      type: "wifi_config",
+      ssid: this.config.ssid,
+      pass: this.config.pass,
+      url: this.config.url,
+      token: this.getActiveAuthToken(),
+    };
+  }
+
+  detectLanIps(): string[] {
+    const nets = networkInterfaces();
+    const preferred: string[] = [];
+    const others: string[] = [];
+    for (const [name, addrs] of Object.entries(nets)) {
+      if (!addrs) continue;
+      for (const a of addrs) {
+        if (a.family !== "IPv4" || a.internal) continue;
+        if (name === "en0" || name === "en1") preferred.push(a.address);
+        else others.push(a.address);
+      }
+    }
+    return [...preferred, ...others];
+  }
+
+  async detectTailscale(): Promise<TailscaleStatus> {
+    try {
+      const raw = await this.execCmd("tailscale", ["status", "--json"], 1500);
+      const parsed = JSON.parse(raw) as {
+        BackendState?: string;
+        Self?: { DNSName?: string; TailscaleIPs?: string[] };
+      };
+      const running = parsed.BackendState === "Running";
+      const dnsName = (parsed.Self?.DNSName ?? "").replace(/\.$/, "");
+      const tailnetIp = (parsed.Self?.TailscaleIPs ?? []).find((ip) => !ip.includes(":")) ?? "";
+      let funnelActive = false;
+      if (running) {
+        try {
+          const funnelOut = await this.execCmd("tailscale", ["funnel", "status"], 1500);
+          funnelActive =
+            funnelOut.includes("Funnel on") ||
+            (funnelOut.includes("https://") && !funnelOut.includes("No serve config"));
+        } catch {
+          funnelActive = false;
+        }
+      }
+      return { installed: true, running, dnsName, tailnetIp, funnelActive };
+    } catch {
+      return { installed: false, running: false, dnsName: "", tailnetIp: "", funnelActive: false };
+    }
+  }
+
+  async detectUsbBoards(activeConductorPort: string, isMock: boolean): Promise<UsbBoardPort[]> {
+    if (isMock) {
+      return [
+        { path: "/dev/cu.usbmodem11301", serialNumber: "MOCK-CND-01", isConductor: true },
+        { path: "/dev/cu.usbmodem11401", serialNumber: "MOCK-SAT-02", isConductor: false },
+      ];
+    }
+    try {
+      const list = await this.listSerialPorts();
+      const normalizedConductor = normalizeMacSerialPath(activeConductorPort);
+      const seen = new Set<string>();
+      const boards: UsbBoardPort[] = [];
+      for (const p of list) {
+        if ((p.vendorId ?? "").toLowerCase() !== "303a") continue;
+        const path = normalizeMacSerialPath(p.path);
+        if (seen.has(path)) continue;
+        seen.add(path);
+        boards.push({
+          path,
+          serialNumber: p.serialNumber ?? "",
+          isConductor: path === normalizedConductor,
+        });
+      }
+      return boards.sort(
+        (a, b) => Number(b.isConductor) - Number(a.isConductor) || a.path.localeCompare(b.path),
+      );
+    } catch {
+      return [];
+    }
+  }
+
+  async provisionUsbBoard(
+    portPath: string,
+    cmd: DaemonCommand,
+    activeConductorPort: string,
+    sendConductor: (c: DaemonCommand) => void,
+    isMock: boolean,
+    conductorConnected = true,
+  ): Promise<UsbProvisionResult> {
+    const normalizedPort = normalizeMacSerialPath(portPath);
+    const normalizedConductor = normalizeMacSerialPath(activeConductorPort);
+
+    if (isMock) {
+      const mockPorts = await this.detectUsbBoards(normalizedConductor, true);
+      const match = mockPorts.find((p) => p.path === normalizedPort);
+      if (!match) {
+        return { port: normalizedPort, ok: false, method: "rejected", message: "Unknown mock USB port" };
+      }
+      if (match.isConductor) {
+        if (!conductorConnected) {
+          return { port: normalizedPort, ok: false, method: "conductor", message: "Conductor USB not connected" };
+        }
+        sendConductor(cmd);
+        return { port: normalizedPort, ok: true, method: "conductor", message: "Sent over live Conductor USB" };
+      }
+      return { port: normalizedPort, ok: true, method: "usb_direct", message: "Saved to NVS (mock)" };
+    }
+
+    if (normalizedPort === normalizedConductor) {
+      if (!conductorConnected) {
+        return { port: normalizedPort, ok: false, method: "conductor", message: "Conductor USB not connected" };
+      }
+      sendConductor(cmd);
+      return { port: normalizedPort, ok: true, method: "conductor", message: "Sent over live Conductor USB" };
+    }
+
+    const allowed = await this.detectUsbBoards(normalizedConductor, false);
+    if (!allowed.some((p) => p.path === normalizedPort)) {
+      return {
+        port: normalizedPort,
+        ok: false,
+        method: "rejected",
+        message: "Port not recognized as an Espressif USB board",
+      };
+    }
+
+    const line = serializeDaemonCommand(cmd);
+    let tempPort: TempSerialPortLike | null = null;
+    try {
+      tempPort = this.openTempPort(normalizedPort);
+      const port = tempPort;
+      const msg = await new Promise<string>((resolve, reject) => {
+        let settled = false;
+        let rxBuf = "";
+        const finish = (text: string) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve(text);
+        };
+        const fail = (err: Error) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          reject(err);
+        };
+
+        const timer = setTimeout(() => finish("Sent over USB (no NVS echo)"), 1200);
+        port.on("error", fail);
+        port.on("data", (chunk) => {
+          rxBuf += typeof chunk === "string" ? chunk : chunk.toString("utf8");
+          if (rxBuf.includes("# Wi-Fi config saved to NVS")) {
+            finish("Saved to NVS");
+          }
+        });
+        port.on("open", () => {
+          port.write(line, (err) => {
+            if (err) fail(err);
+          });
+        });
+      });
+      return { port: normalizedPort, ok: true, method: "usb_direct", message: msg };
+    } catch (err) {
+      return {
+        port: normalizedPort,
+        ok: false,
+        method: "usb_direct",
+        message: err instanceof Error ? err.message : "USB write failed",
+      };
+    } finally {
+      if (tempPort && tempPort.isOpen) {
+        await new Promise<void>((res) => tempPort!.close(() => res()));
+      }
+    }
+  }
+}

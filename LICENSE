@@ -1,0 +1,78 @@
+The 32Swarm "Be Cool, Share Alike, Don't Feed the Models Without a Hall Pass" License (v1.0)
+
+Copyright (c) 2026 Bryan Rice (revsmoke)
+Project Home: https://github.com/revsmoke/32Swarm
+
+Welcome, traveler, tinkerer, educator, startup founder, and/or aspiring builder
+of a tiny blinking desk-robot empire.
+
+This software, firmware, schematics, pixel-art faces, and documentation
+(collectively, "the Work") are yours to play with under four delightfully
+straightforward rules:
+
+===============================================================================
+1. USE IT FOR LITERALLY ANYTHING (YES, EVEN YOUR ROBOT EMPIRE)
+===============================================================================
+You have permission to use, copy, run, remix, solder, flash, sell, teach with,
+and build upon this Work for any lawful purpose — personal, hobby, classroom,
+commercial, art installation, or mildly eccentric desk-companion fleet.
+
+===============================================================================
+2. GIVE CREDIT WHERE CREDIT IS DUE
+===============================================================================
+If you share, ship, fork, showcase, or sell anything containing or derived from
+this Work, you must keep this license notice intact and give visible credit to:
+
+    Bryan Rice (revsmoke) — https://github.com/revsmoke/32Swarm
+
+A shout-out in your README, about screen, or silkscreen makes the tiny OLED
+faces smile (^ ^).
+
+===============================================================================
+3. SHARE ALIKE & CONTRIBUTE BACK (PASS THE GOOD VIBES FORWARD)
+===============================================================================
+If you modify, improve, fix bugs in, or build derivative works from this Work
+and distribute or make them available to others, you MUST release your
+modifications under this exact same license (copyleft / share-alike) and make
+the corresponding source code publicly available.
+
+If you taught the little faces a cool new trick, squashed a gnarly RF bug, or
+added a shiny new board — please open a pull request or link your fork back at
+https://github.com/revsmoke/32Swarm so everyone's desk gets a little cooler.
+
+===============================================================================
+4. NO FREE AI / LLM TRAINING (GET A HALL PASS FIRST!)
+===============================================================================
+This Work may NOT be scraped, ingested, aggregated, or used to train, fine-tune,
+distill, evaluate, or build datasets for machine-learning models, large language
+models (LLMs), or generative AI systems WITHOUT FIRST OBTAINING A WRITTEN
+TRAINING LICENSE from the copyright holder.
+
+Good news — licensing IS an option! If you run an AI lab, dataset company, or
+foundation-model kitchen and want to feed 32Swarm to your robots legally, reach
+out to `revsmoke` on GitHub (https://github.com/revsmoke/32Swarm) to arrange a
+proper training license (a.k.a. an official AI Hall Pass).
+
+Human-Developer Sanity Clause:
+If you are a regular human developer using a local AI coding assistant (like
+Claude Code, Antigravity, Copilot, etc.) to read, understand, debug, or tinker
+with your own copy of 32Swarm, relax — you are 100% fine! That's literally what
+these tiny OLED buddies were built to sit beside. This clause is aimed strictly
+at unauthorized model training, fine-tuning, and dataset harvesting.
+
+===============================================================================
+5. THE "AS-IS" / PLEASE SCREW ON YOUR LORA ANTENNA DISCLAIMER
+===============================================================================
+THE WORK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE, AND NONINFRINGEMENT.
+
+IN NO EVENT SHALL THE AUTHOR OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+DAMAGES, OR OTHER LIABILITY — WHETHER IN AN ACTION OF CONTRACT, TORT, OR
+OTHERWISE — ARISING FROM, OUT OF, OR IN CONNECTION WITH THE WORK OR THE USE OR
+OTHER DEALINGS IN THE WORK, INCLUDING (WITHOUT LIMITATION) BRICKED BOARDS,
+MYSTERIOUS MAGIC SMOKE, OR FRYING A 915 MHZ LORA POWER AMPLIFIER BECAUSE YOU
+POWERED UP YOUR HELTEC V4.3 WITHOUT SCREWING ON THE ANTENNA FIRST.
+
+(Seriously: screw the antenna on before plugging in USB. Your future self will
+thank you.)

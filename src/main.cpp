@@ -1,0 +1,253 @@
+#include <Arduino.h>
+
+#include "BoardConfig.h"
+#include "ButtonDetector.h"
+#include "EspNowTransport.h"
+#include "FaceRenderer.h"
+#include "SwarmNodeState.h"
+#include "SwarmProtocol.h"
+
+namespace {
+
+constexpr size_t SERIAL_LINE_MAX = 256;
+constexpr uint32_t BEACON_INTERVAL_MS = 1000;
+constexpr uint32_t SELF_SEEN_INTERVAL_MS = 2000;
+constexpr uint32_t SATELLITE_HELLO_INTERVAL_MS = 1500;
+constexpr uint32_t RENDER_INTERVAL_MS = 50;
+
+core::ButtonDetector gButton;
+core::SwarmNodeState gState;
+FaceRenderer gFace;
+EspNowTransport gTransport;
+
+char gSerialBuf[SERIAL_LINE_MAX];
+size_t gSerialLen = 0;
+
+uint32_t gLastBeaconMs = 0;
+uint32_t gLastSelfSeenMs = 0;
+uint32_t gLastHelloMs = 0;
+uint32_t gLastRenderMs = 0;
+uint32_t gLastTickSyncMs = 0;
+uint32_t gLocalTickDelta = 0;
+uint32_t gMoodChangedMs = 0;
+core::SwarmMood gPrevMood = core::SwarmMood::Idle;
+
+void trackMoodChange(uint32_t nowMs) {
+    if (gState.mood() != gPrevMood) {
+        gPrevMood = gState.mood();
+        gMoodChangedMs = nowMs;
+    }
+}
+
+void emitBoardSeen(const uint8_t mac[6], bool isConductor, uint8_t slot, core::SwarmMood mood,
+                   bool showingLabel, bool sleeping, int8_t rssi, uint32_t uptimeMs) {
+    char json[224];
+    core::formatBoardSeenJson(json, sizeof(json), mac, isConductor, slot, mood,
+                              showingLabel, sleeping, rssi, uptimeMs);
+    Serial.println(json);
+}
+
+void emitSelfBoardSeen(uint32_t nowMs) {
+    emitBoardSeen(gState.selfMac(), gState.isConductor(), gState.slot(), gState.mood(),
+                  gState.isShowingLabel(), gState.isSleeping(), 0, nowMs);
+}
+
+void emitButtonJson(const uint8_t mac[6], core::SwarmGesture gesture,
+                    bool showingLabel, bool sleeping, bool acked) {
+    char json[192];
+    core::formatButtonEventJson(json, sizeof(json), mac, gesture, showingLabel, sleeping, acked);
+    Serial.println(json);
+}
+
+void sendConductorBeacon(uint32_t nowMs, bool bumpDelta) {
+    if (bumpDelta) ++gLocalTickDelta;
+    core::SwarmPacket beacon = gState.buildBeaconPacket(nowMs);
+    beacon.swarmTick = gState.swarmTick() + gLocalTickDelta;
+    core::finalizePacket(beacon);
+    gTransport.broadcastPacket(beacon);
+    gLastBeaconMs = nowMs;
+}
+
+void broadcastStateReliably(const core::SwarmPacket& pkt) {
+    gTransport.broadcastPacket(pkt);
+    delay(10);
+    gTransport.broadcastPacket(pkt);
+}
+
+void handleDaemonLine(const char* line, uint32_t nowMs) {
+    core::DaemonCommand cmd;
+    if (!core::parseDaemonCommand(line, cmd)) return;
+
+    const bool wasConductor = gState.isConductor();
+    gState.onUsbDaemonHeartbeat(nowMs, cmd.hasTick, cmd.tick);
+    if (cmd.hasTick) {
+        gLastTickSyncMs = nowMs;
+        gLocalTickDelta = 0;
+    }
+    if (!wasConductor) {
+        emitSelfBoardSeen(nowMs);
+        gLastSelfSeenMs = nowMs;
+    }
+
+    if (cmd.type == core::DaemonCmdType::ConductorHello) {
+        sendConductorBeacon(nowMs, false);
+    } else if (cmd.type == core::DaemonCmdType::SetBoard) {
+        if (core::macEquals(cmd.mac, gState.selfMac())) {
+            gState.applyStateUpdate(cmd.slot, cmd.hasSlot, cmd.mood, cmd.hasMood,
+                                    cmd.label, cmd.hasLabel, cmd.subtext, cmd.hasSubtext,
+                                    cmd.hasIdentify && cmd.identify, nowMs);
+            trackMoodChange(nowMs);
+            emitSelfBoardSeen(nowMs);
+            gLastSelfSeenMs = nowMs;
+        } else {
+            const core::SwarmPacket upd = gState.buildStateUpdatePacket(
+                cmd.mac, cmd.hasSlot ? cmd.slot : 0,
+                cmd.hasMood ? cmd.mood : core::SwarmMood::Idle,
+                cmd.hasLabel ? cmd.label : "", cmd.hasSubtext ? cmd.subtext : "",
+                cmd.hasIdentify && cmd.identify, nowMs);
+            broadcastStateReliably(upd);
+        }
+    } else if (cmd.type == core::DaemonCmdType::BroadcastMood) {
+        gState.applyStateUpdate(0, false, cmd.mood, true, cmd.label, cmd.hasLabel,
+                                cmd.subtext, cmd.hasSubtext, cmd.hasIdentify && cmd.identify, nowMs);
+        trackMoodChange(nowMs);
+        const core::SwarmPacket upd = gState.buildStateUpdatePacket(
+            core::BROADCAST_MAC, 0, cmd.mood,
+            cmd.hasLabel ? cmd.label : "", cmd.hasSubtext ? cmd.subtext : "",
+            cmd.hasIdentify && cmd.identify, nowMs);
+        broadcastStateReliably(upd);
+        emitSelfBoardSeen(nowMs);
+        gLastSelfSeenMs = nowMs;
+    }
+}
+
+void pollUsbSerial(uint32_t nowMs) {
+    while (Serial.available() > 0) {
+        const int c = Serial.read();
+        if (c < 0 || c == '\r') continue;
+        if (c == '\n') {
+            gSerialBuf[gSerialLen] = '\0';
+            if (gSerialLen > 0) handleDaemonLine(gSerialBuf, nowMs);
+            gSerialLen = 0;
+        } else if (gSerialLen + 1 < SERIAL_LINE_MAX) {
+            gSerialBuf[gSerialLen++] = static_cast<char>(c);
+        } else {
+            gSerialLen = 0;
+        }
+    }
+}
+
+bool pollEspNowRx(uint32_t nowMs) {
+    bool changed = false;
+    EspNowRxFrame frame;
+    while (gTransport.popPacket(frame)) {
+        const core::SwarmPacket& pkt = frame.packet;
+        if (!core::validatePacket(pkt) || core::macEquals(pkt.srcMac, gState.selfMac())) continue;
+
+        const core::SwarmMsgType type = static_cast<core::SwarmMsgType>(pkt.type);
+        if (gState.isConductor()) {
+            if (type == core::SwarmMsgType::Hello) {
+                emitBoardSeen(pkt.srcMac, false, pkt.slot, static_cast<core::SwarmMood>(pkt.mood),
+                              (pkt.flags & core::FLAG_SHOW_LABEL) != 0,
+                              (pkt.flags & core::FLAG_SLEEPING) != 0,
+                              frame.rssi, pkt.uptimeMs);
+            } else if (type == core::SwarmMsgType::ButtonEvent) {
+                emitButtonJson(pkt.srcMac, static_cast<core::SwarmGesture>(pkt.gesture),
+                               (pkt.flags & core::FLAG_SHOW_LABEL) != 0,
+                               (pkt.flags & core::FLAG_SLEEPING) != 0,
+                               (pkt.flags & core::FLAG_ACKED) != 0);
+            }
+        } else {
+            const uint32_t prevTick = gState.swarmTick();
+            if (gState.handleIncomingPacket(pkt, frame.rssi, nowMs)) {
+                if (gState.swarmTick() != prevTick || type == core::SwarmMsgType::ConductorBeacon) {
+                    gLastTickSyncMs = nowMs;
+                }
+                trackMoodChange(nowMs);
+                changed = true;
+            }
+        }
+    }
+    return changed;
+}
+
+} // namespace
+
+void setup() {
+    Serial.setRxBufferSize(1024);
+    Serial.begin(board::SERIAL_BAUD);
+    const uint32_t waitStart = millis();
+    while (!Serial && (millis() - waitStart) < 800u) delay(10);
+
+    board::initGpio();
+
+    uint8_t selfMac[6] = {0};
+    const bool radioOk = gTransport.begin(board::SWARM_WIFI_CHANNEL, selfMac);
+    gState.init(selfMac);
+    const bool oledOk = gFace.begin();
+
+    char macStr[18];
+    core::macToString(selfMac, macStr, sizeof(macStr));
+    Serial.printf("# SwarmFaces v1 boot MAC=%s OLED=%s ESPNOW=%s ch=%u\n",
+                  macStr, oledOk ? "OK" : "FAIL", radioOk ? "OK" : "FAIL",
+                  static_cast<unsigned>(board::SWARM_WIFI_CHANNEL));
+
+    const uint32_t nowMs = millis();
+    gLastTickSyncMs = nowMs;
+    gLastRenderMs = nowMs;
+    gMoodChangedMs = nowMs;
+    gFace.render(gState, nowMs, 0);
+}
+
+void loop() {
+    const uint32_t nowMs = millis();
+    bool needsRender = false;
+
+    pollUsbSerial(nowMs);
+    if (pollEspNowRx(nowMs)) needsRender = true;
+
+    if (gState.checkConductorTimeout(nowMs)) {
+        Serial.println("# Demoted to satellite (USB timeout)");
+        gLocalTickDelta = 0;
+        needsRender = true;
+    }
+
+    const core::ButtonEvent ev = gButton.update(board::isBootButtonHigh(), nowMs);
+    if (ev != core::ButtonEvent::None) {
+        const auto outcome = gState.handleLocalButton(ev, nowMs);
+        trackMoodChange(nowMs);
+        if (outcome.gesture != core::SwarmGesture::None) {
+            if (gState.isConductor()) {
+                emitButtonJson(gState.selfMac(), outcome.gesture,
+                               gState.isShowingLabel(), gState.isSleeping(), outcome.acked);
+                emitSelfBoardSeen(nowMs);
+                gLastSelfSeenMs = nowMs;
+            } else {
+                gTransport.broadcastPacket(gState.buildButtonPacket(outcome.gesture, outcome.acked, nowMs));
+            }
+        }
+        needsRender = true;
+    }
+
+    if (gState.isConductor()) {
+        if ((nowMs - gLastBeaconMs) >= BEACON_INTERVAL_MS) sendConductorBeacon(nowMs, true);
+        if ((nowMs - gLastSelfSeenMs) >= SELF_SEEN_INTERVAL_MS) {
+            gLastSelfSeenMs = nowMs;
+            emitSelfBoardSeen(nowMs);
+        }
+    } else if ((nowMs - gLastHelloMs) >= SATELLITE_HELLO_INTERVAL_MS) {
+        gLastHelloMs = nowMs;
+        gTransport.broadcastPacket(gState.buildHelloPacket(nowMs));
+    }
+
+    board::updateMoodLed(gState.mood(), nowMs, gMoodChangedMs);
+
+    if (needsRender || (nowMs - gLastRenderMs) >= RENDER_INTERVAL_MS) {
+        gLastRenderMs = nowMs;
+        const uint32_t effectiveTick = gState.swarmTick() + (gState.isConductor() ? gLocalTickDelta : 0u);
+        const uint32_t syncAnimMs = effectiveTick * 1000u + (nowMs - gLastTickSyncMs);
+        gFace.render(gState, nowMs, syncAnimMs);
+    }
+
+    delay(5);
+}

@@ -1,0 +1,62 @@
+import { execFile } from "node:child_process";
+import type { LoraEventRecord } from "./protocol.js";
+import { MockSwarmTransport, SerialConductorTransport } from "./serialBridge.js";
+import { createCompanionServer } from "./server.js";
+
+const useMock = process.env.MOCK_SWARM === "1" || process.env.MOCK_SWARM === "true";
+const allowLan = process.env.ALLOW_LAN === "1" || process.env.ALLOW_LAN === "true";
+const host = process.env.HOST ?? (allowLan ? "0.0.0.0" : "127.0.0.1");
+const port = Number.parseInt(process.env.PORT ?? "4242", 10) || 4242;
+const serialPort = process.env.CONDUCTOR_PORT ?? "/dev/cu.usbmodem3101";
+const authToken = process.env.SWARM_AUTH_TOKEN?.trim() || undefined;
+const notifyOnPing = process.env.LORA_NOTIFY !== "0" && process.platform === "darwin";
+
+function notifyMacPing(ev: LoraEventRecord): void {
+  if (!notifyOnPing) return;
+  const msg = `LoRa PING for ${ev.label} (${ev.rssi} dBm)`;
+  execFile(
+    "osascript",
+    [
+      "-e",
+      'on run argv\ndisplay notification (item 1 of argv) with title "Swarm Faces"\nend run',
+      "--",
+      msg,
+    ],
+    { timeout: 2000 },
+    () => {
+      // Non-blocking best-effort notification
+    },
+  );
+}
+
+const transport = useMock
+  ? new MockSwarmTransport()
+  : new SerialConductorTransport({ portPath: serialPort, baudRate: 115200 });
+
+const server = createCompanionServer({
+  transport,
+  host,
+  port,
+  allowLan,
+  authToken,
+  logger: console.log,
+  onRemotePing: notifyMacPing,
+});
+
+const { url } = await server.start();
+const authLabel = authToken ? ", remote Bearer auth ON" : "";
+console.log(
+  `[swarm-faces] Companion HUD running at ${url} (${useMock ? "MOCK 4-board swarm" : `serial ${serialPort}`}${authLabel})`,
+);
+
+let shuttingDown = false;
+async function shutdown(signal: string): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`\n[swarm-faces] Received ${signal}, shutting down...`);
+  await server.close();
+  process.exit(0);
+}
+
+process.on("SIGINT", () => void shutdown("SIGINT"));
+process.on("SIGTERM", () => void shutdown("SIGTERM"));

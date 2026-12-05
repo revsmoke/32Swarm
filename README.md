@@ -1,0 +1,192 @@
+# 32Swarm
+
+**Tiny animated OLED desk buddies for your AI coding agents — over ~2 ms ESP-NOW, multi-mile 915 MHz LoRa, and Wi-Fi / Tailscale.**
+
+Pull up a chair. No pop quizzes today — just a clean, step-by-step walkthrough to turn a handful of inexpensive ESP32 OLED boards into a living, blinking mission-control desk squad for **Claude Code**, **Antigravity**, or any terminal script you like to run.
+
+Every time an AI agent starts thinking, edits a file, finishes a build, hits an error, or waits for your permission, one of your little screens makes a face at you. And if you wander away from your desk with a pocket LoRa board, your agents stay right in your hand — miles away over 915 MHz radio or anywhere on Earth over Tailscale.
+
+---
+
+## 1. The Cast of Characters (Hardware)
+
+You can start with just **one** tiny ESP32-C3 OLED board (or even **zero** boards using Mock Mode!), and grow all the way up to a tri-radio desk + pocket swarm.
+
+| Role | Board | Display | Key Pins | PlatformIO Env |
+| :--- | :--- | :--- | :--- | :--- |
+| **Desk Faces** (`#1–#4`) | `0.42"` ESP32-C3 OLED | `72×40` SSD1306 (`0x3C`) | `SDA=GPIO5`, `SCL=GPIO6`, `BOOT=GPIO9`, Blue `LED=GPIO8` | `esp32c3_oled` |
+| **Super-Conductor & Pocket LoRa Deck** | Heltec WiFi LoRa 32 **V4.3** (`ESP32-S3R2`) | `0.96"` `128×64` SSD1306 (`0x3C`) | `SDA=17`, `SCL=18`, `RST=21`, `Vext=36`, `PRG=GPIO0`, White `LED=GPIO35`, SX1262 915 MHz + FEM | `heltec_v4_super` |
+
+> **The Professor's Golden Rule (Read Twice, Fry Zero Boards):**
+> **NEVER power on a Heltec V4.3 (or any LoRa transmitter) without screwing the 915 MHz antenna onto the connector first!** Transmitting into an open antenna jack can permanently damage the RF power amplifier. Antenna on *first*, USB cable *second*. Easy A+.
+
+**Best part about the firmware:** There are no separate "master" and "slave" builds to juggle.
+- Flash **every** ESP32-C3 board with `esp32c3_oled`. Whichever board is plugged into your computer automatically promotes itself to **Conductor**; the rest boot as wireless **Satellites**.
+- Flash **every** Heltec V4.3 board with `heltec_v4_super`. Plug one into USB and it becomes your **Tri-Radio Super-Conductor**; run the other on battery/USB power and it becomes your **Pocket Super-Satellite Command Deck**.
+
+---
+
+## 2. How Everything Talks
+
+Think of it like a small classroom where one student sits near the front and passes notes at lightning speed:
+
+```text
+  Claude Code / Antigravity / Terminal CLI (hooks/)
+                         |
+                         v
+       +---------------------------------------+
+       |   Companion Daemon & Web HUD (:4242)  |  <-- Browser: http://127.0.0.1:4242
+       +-------------------+-------------------+
+                           |
+             USB Serial (115200) or Wi-Fi / Tailscale Funnel
+                           |
+                           v
+       +---------------------------------------+
+       |  Heltec V4.3 Tri-Radio Super-Conductor|  (or any USB ESP32-C3 Conductor)
+       +---------+-------------------+---------+
+                 |                   |
+   2.4 GHz ESP-NOW (~2 ms)     915 MHz LoRa (multi-mile)
+                 |                   |
+                 v                   v
+      +---------------------+  +------------------------------+
+      | 0.42" ESP32-C3 OLED |  | Heltec V4.3 Pocket Satellite |
+      | Desk Faces (#1..#4) |  | 128x64 Command Deck + PRG btn|
+      +---------------------+  +------------------------------+
+```
+
+---
+
+## 3. Quick Start (The Guaranteed-A+ Guide)
+
+### Step 1: Clone & Check Your Tools
+You'll need [PlatformIO CLI](https://platformio.org/install/cli) (`pio`) for flashing hardware and **Node.js 20+** for the Companion Daemon.
+
+```bash
+git clone https://github.com/revsmoke/32Swarm.git
+cd 32Swarm
+```
+
+### Step 2: Flash Your ESP32-C3 Desk Faces
+Plug each `0.42"` ESP32-C3 OLED board into USB one at a time and run:
+
+```bash
+pio run -e esp32c3_oled -t upload
+```
+
+Each board will light up with a friendly blinking face. Leave one plugged into USB (or use a Heltec V4.3 as your Conductor below) and power the rest from any USB charger or hub.
+
+### Step 3: Flash Your Heltec V4.3 Super-Nodes *(Optional)*
+First, **double-check that the 915 MHz antennas are screwed on tightly!** Then plug each Heltec V4.3 in and run:
+
+```bash
+pio run -e heltec_v4_super -t upload
+```
+
+Plug one Heltec into your computer (it automatically bridges **USB ↔ ESP-NOW ↔ 915 MHz LoRa**), and carry the second one around on battery or USB power.
+
+### Step 4: Start the Companion Daemon & Open Mission Control
+
+```bash
+npm --prefix companion install
+npm --prefix companion start
+```
+
+> **No hardware on your desk yet?** You can still take the entire dashboard for a spin right now with simulated boards:
+> ```bash
+> npm --prefix companion run mock
+> ```
+
+Now open **`http://127.0.0.1:4242`** in your browser. You'll see live pixel-accurate previews of every physical OLED, your Heltec `128×64` Super-Nodes, one-click **Identify** buttons (flashes the real screen so you know which board is `#1` vs `#3`), a live hook/button activity feed, and a **Demo** toggle to watch the whole squad animate together.
+
+### Step 5: Connect Claude Code, Antigravity, or Any Command
+
+All hooks are **strictly fail-open** (sub-second timeout, always exit `0`), so if you turn off the daemon, your editor never slows down or breaks.
+
+- **Try the CLI right away** (wraps any build or test command with `coding` → `done` or `error` while preserving its exact exit code):
+  ```bash
+  ./hooks/swarm-face status
+  ./hooks/swarm-face run Build -- npm --prefix companion test
+  ```
+- **Claude Code:** Copy the `"hooks"` block from [`hooks/claude-settings.example.json`](./hooks/claude-settings.example.json) into `~/.claude/settings.json` (replacing `/path/to/32Swarm` with your actual clone path). Multiple concurrent Claude sessions automatically claim physical boards `#1–#4` and spill over into Virtual Faces!
+- **Antigravity:** Point `~/.gemini/config/hooks.json` at `hooks/agy-hook.sh` for `SessionStart`, `PreInvocation`, `PostToolUse` (`matcher: "*"`), and `Stop` (never `PreToolUse`). It always returns `{}` and exits `0`. See [`hooks/README.md`](./hooks/README.md) for details.
+- **Instant Kill Switch:** Want total silence during a screen share without editing any JSON?
+  ```bash
+  ./hooks/swarm-face hooks off     # Zero-latency no-op for both Claude & Antigravity
+  ./hooks/swarm-face hooks status
+  ./hooks/swarm-face hooks on
+  ```
+
+### Step 6: Wi-Fi & Tailscale (Zero Hardcoded Credentials)
+Want your Pocket Heltec V4.3 to stay synced from a coffee shop or across the house?
+1. Open the **Wi-Fi & Tailscale Admin** panel right inside the Web HUD (`http://127.0.0.1:4242`).
+2. It auto-detects your Mac's LAN IP, Tailscale Funnel URL, and connected USB Espressif boards.
+3. Enter your Wi-Fi SSID/password, companion URL, and Bearer token — credentials are stored locally outside the git repo (`~/.config/swarm-faces/network.json`, `0600` permissions) and pushed straight to your Heltec board's flash NVS over USB with one click.
+
+For full LAN (`ALLOW_LAN=1`) and `tailscale funnel 4242` instructions, read [`TAILSCALE_WIFI.md`](./TAILSCALE_WIFI.md).
+
+---
+
+## 4. Moods, Buttons & Swarm Tricks Cheat Sheet
+
+### The 7 Animated Faces
+
+| Mood | What You See on the OLED | Onboard LED Cue |
+| :--- | :--- | :--- |
+| `idle` | Expressive eyes with periodic blinks & synced glances | Off |
+| `thinking` | Darting eyes + animated 3-dot progress bar | Soft slow blink |
+| `coding` | Focused squinted eyes + scrolling code sparks | Off |
+| `needs_input` | Wide alert eyes + bouncing `!` badge | Pulsing alert blink |
+| `done` | Happy `^ ^` eyes + twinkling sparkles | Brief celebration flash |
+| `error` | Dizzy `X X` eyes + screen shake | Rapid warning blink |
+| `sleep` | Closed `- -` eyes + floating `z Z` | Off |
+
+### Physical Button Gestures
+
+**On any `0.42"` ESP32-C3 Desk Face (`BOOT` button, `GPIO 9`):**
+- **Single Click** — Toggle between Animated Face view and Label/Status view.
+- **Double Click** — Acknowledge an alert (`needs_input` / `error` → `idle`, LED off) and log `ACK` in the HUD.
+- **Hold** — Toggle Sleep / Do Not Disturb mode.
+
+**On the Heltec V4.3 Pocket LoRa Satellite (`PRG` button, `GPIO 0`):**
+- **Single Click** — Cycle through active agent sessions → Overview grid → Focus view (or step through items in the Action Menu).
+- **Double Click** — Instant remote **`ACK`** on the selected (or highest-priority alerting) session (or exit the Action Menu).
+- **Hold** — Open the **Action Menu** (`ACK`, `PING`, `PROMOTE`, `SLEEP`, `BACK`), then hold again to fire the highlighted action over 915 MHz LoRa / Wi-Fi! *(If no sessions are active, holding sends a quick `PING` back to your desk.)*
+
+### Virtual Overflow Faces & Board Swapping
+Running 5, 6, or 10 AI agents at once while you only have 4 physical boards on your desk? No problem:
+- **Virtual Overflow Faces:** Sessions beyond your physical boards appear automatically in the Web HUD as live animated virtual OLEDs (and still sync to your Pocket LoRa deck!).
+- **One-Click Swapping:** Use the dropdown on any physical board card to swap two boards instantly, or send any Virtual Overflow agent straight onto a physical desk board.
+
+---
+
+## 5. Running the Tests
+
+We keep both the C++ firmware logic and the Node/TypeScript companion covered with fast automated tests:
+
+```bash
+# 1. Firmware core & LoRa protocol C++ unit tests (runs natively on your computer)
+pio test -e native
+
+# 2. Companion Daemon TypeScript check + Vitest suite
+npm --prefix companion run typecheck
+npm --prefix companion test
+
+# 3. End-to-end Web HUD browser test (requires playwright-cli)
+bash companion/test/hud.browser.sh
+```
+
+---
+
+## 6. Deep-Dive Reference Docs
+
+| Document | What's Inside |
+| :--- | :--- |
+| [`PROTOCOL.md`](./PROTOCOL.md) | `v1` USB JSON-Lines & 65-byte ESP-NOW binary wire contract |
+| [`LORA_PROTOCOL.md`](./LORA_PROTOCOL.md) | `v2` 68-byte 915 MHz LoRa packet layout, CRC-16, and remote bridge endpoints |
+| [`TAILSCALE_WIFI.md`](./TAILSCALE_WIFI.md) | Step-by-step LAN Wi-Fi, Tailscale Funnel HTTPS, Bearer auth, and NVS provisioning |
+| [`hooks/README.md`](./hooks/README.md) | `swarm-face` CLI flags, Claude Code hooks, Antigravity hooks, and kill switch |
+| [`LICENSE`](./LICENSE) | Share-alike credit license + AI training hall-pass clause (worth a chuckle!) |
+
+---
+
+Built with care by **Bryan Rice (`revsmoke`)** — go build something that blinks back at you.

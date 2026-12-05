@@ -1,0 +1,117 @@
+#pragma once
+
+#include <Arduino.h>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+
+#include "EspNowBridge.h"
+#include "LoraProtocol.h"
+#include "LoraTransport.h"
+#include "SwarmProtocol.h"
+
+namespace s3relay {
+
+class LoraTxQueue {
+public:
+    static constexpr size_t CAPACITY = 12;
+    static constexpr uint32_t TX_GAP_MS = 180;
+
+    uint16_t nextSeq() { return ++seq_; }
+
+    void enqueuePrebuilt(const core::LoraSwarmPacket& pkt) {
+        const size_t next = (head_ + 1u) % CAPACITY;
+        if (next != tail_) {
+            ring_[head_] = pkt;
+            head_ = next;
+        }
+    }
+
+    void enqueue(core::LoraSwarmPacket pkt, const uint8_t selfMac[6]) {
+        pkt.seq = ++seq_;
+        std::memcpy(pkt.srcMac, selfMac, 6);
+        core::finalizeLoraPacket(pkt);
+        enqueuePrebuilt(pkt);
+    }
+
+    bool pump(LoraTransport& lora, uint32_t nowMs) {
+        if (tail_ == head_ || (nowMs - lastTxMs_) < TX_GAP_MS) return false;
+        const bool ok = lora.transmitPacket(ring_[tail_]);
+        tail_ = (tail_ + 1u) % CAPACITY;
+        lastTxMs_ = nowMs;
+        return ok;
+    }
+
+private:
+    core::LoraSwarmPacket ring_[CAPACITY];
+    size_t head_ = 0;
+    size_t tail_ = 0;
+    uint16_t seq_ = 0;
+    uint32_t lastTxMs_ = 0;
+};
+
+class C3PeerTracker {
+public:
+    static constexpr size_t MAX_PEERS = 8;
+    static constexpr uint32_t TTL_MS = 15000;
+
+    void markSeen(const uint8_t mac[6], uint32_t nowMs) {
+        size_t freeIdx = MAX_PEERS;
+        for (size_t i = 0; i < MAX_PEERS; ++i) {
+            if (peers_[i].used && core::macEquals(peers_[i].mac, mac)) {
+                peers_[i].seenMs = nowMs;
+                return;
+            }
+            if (!peers_[i].used && freeIdx == MAX_PEERS) freeIdx = i;
+        }
+        if (freeIdx < MAX_PEERS) {
+            std::memcpy(peers_[freeIdx].mac, mac, 6);
+            peers_[freeIdx].seenMs = nowMs;
+            peers_[freeIdx].used = true;
+        }
+    }
+
+    uint8_t activeCount(uint32_t nowMs) const {
+        uint8_t n = 0;
+        for (size_t i = 0; i < MAX_PEERS; ++i) {
+            if (peers_[i].used && (nowMs - peers_[i].seenMs) < TTL_MS) ++n;
+        }
+        return n;
+    }
+
+private:
+    struct Entry {
+        uint8_t mac[6] = {0};
+        uint32_t seenMs = 0;
+        bool used = false;
+    };
+    Entry peers_[MAX_PEERS];
+};
+
+inline void relayEspNowToSerial(EspNowBridge& espNow, C3PeerTracker& peers,
+                                const uint8_t selfMac[6], bool isConductor, uint32_t nowMs) {
+    S3EspNowRxFrame frame;
+    while (espNow.popPacket(frame)) {
+        const auto& pkt = frame.packet;
+        if (!core::validatePacket(pkt) || core::macEquals(pkt.srcMac, selfMac) || !isConductor) continue;
+        peers.markSeen(pkt.srcMac, nowMs);
+        char json[224];
+        const auto type = static_cast<core::SwarmMsgType>(pkt.type);
+        if (type == core::SwarmMsgType::Hello) {
+            core::formatBoardSeenJson(json, sizeof(json), pkt.srcMac, false, pkt.slot,
+                                      static_cast<core::SwarmMood>(pkt.mood),
+                                      (pkt.flags & core::FLAG_SHOW_LABEL) != 0,
+                                      (pkt.flags & core::FLAG_SLEEPING) != 0, frame.rssi, pkt.uptimeMs);
+            Serial.println(json);
+        } else if (type == core::SwarmMsgType::ButtonEvent) {
+            core::formatButtonEventJson(json, sizeof(json), pkt.srcMac,
+                                        static_cast<core::SwarmGesture>(pkt.gesture),
+                                        (pkt.flags & core::FLAG_SHOW_LABEL) != 0,
+                                        (pkt.flags & core::FLAG_SLEEPING) != 0,
+                                        (pkt.flags & core::FLAG_ACKED) != 0);
+            Serial.println(json);
+        }
+    }
+}
+
+} // namespace s3relay
