@@ -3,13 +3,26 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { homedir, networkInterfaces } from "node:os";
 import { dirname, join } from "node:path";
 import { SerialPort } from "serialport";
-import { sanitizeAscii, serializeDaemonCommand, type DaemonCommand } from "./protocol.js";
+import {
+  listEspressifUsbPorts,
+  normalizeMacSerialPath,
+  type SerialPortInfoLike,
+} from "./portDiscovery.js";
+import {
+  normalizeMac,
+  sanitizeAscii,
+  serializeDaemonCommand,
+  type DaemonCommand,
+} from "./protocol.js";
+
+export type { SerialPortInfoLike };
 
 export interface StoredNetworkConfig {
   ssid: string;
   pass: string;
   url: string;
   token: string;
+  preferredConductorMac: string;
   updatedMs: number;
 }
 
@@ -18,6 +31,7 @@ export interface PublicNetworkConfig {
   url: string;
   hasPassword: boolean;
   hasToken: boolean;
+  preferredConductorMac: string;
   updatedMs: number;
 }
 
@@ -26,8 +40,10 @@ export interface NetworkConfigPatch {
   pass?: string;
   url?: string;
   token?: string;
+  preferredConductorMac?: string;
   clearPassword?: boolean;
   clearToken?: boolean;
+  clearPreferredConductorMac?: boolean;
 }
 
 export interface TailscaleStatus {
@@ -49,12 +65,6 @@ export interface UsbProvisionResult {
   ok: boolean;
   method: "conductor" | "usb_direct" | "rejected";
   message: string;
-}
-
-export interface SerialPortInfoLike {
-  path: string;
-  vendorId?: string;
-  serialNumber?: string;
 }
 
 export interface TempSerialPortLike {
@@ -79,12 +89,9 @@ const DEFAULT_CONFIG: StoredNetworkConfig = {
   pass: "",
   url: "",
   token: "",
+  preferredConductorMac: "",
   updatedMs: 0,
 };
-
-function normalizeMacSerialPath(portPath: string): string {
-  return portPath.replace(/^\/dev\/tty\./, "/dev/cu.");
-}
 
 function defaultExecCmd(cmd: string, args: string[], timeoutMs: number): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -126,6 +133,10 @@ export class NetworkAdminService {
         pass: typeof parsed.pass === "string" ? sanitizeAscii(parsed.pass, 64) : "",
         url: typeof parsed.url === "string" ? sanitizeAscii(parsed.url, 128) : "",
         token: typeof parsed.token === "string" ? sanitizeAscii(parsed.token, 128) : "",
+        preferredConductorMac:
+          typeof parsed.preferredConductorMac === "string"
+            ? (normalizeMac(parsed.preferredConductorMac) ?? "")
+            : "",
         updatedMs: typeof parsed.updatedMs === "number" ? parsed.updatedMs : 0,
       };
     } catch {
@@ -139,6 +150,7 @@ export class NetworkAdminService {
       url: this.config.url,
       hasPassword: this.config.pass.length > 0,
       hasToken: this.config.token.length > 0,
+      preferredConductorMac: this.config.preferredConductorMac,
       updatedMs: this.config.updatedMs,
     };
   }
@@ -147,7 +159,24 @@ export class NetworkAdminService {
     return this.envAuthToken || this.config.token || "";
   }
 
+  getPreferredConductorMac(): string {
+    return this.config.preferredConductorMac;
+  }
+
+  rememberPreferredConductorMac(mac: string): boolean {
+    const norm = normalizeMac(mac);
+    if (!norm || norm === this.config.preferredConductorMac) return false;
+    this.saveConfig({ preferredConductorMac: norm });
+    return true;
+  }
+
   saveConfig(patch: NetworkConfigPatch): PublicNetworkConfig {
+    const nextPrefMac = patch.clearPreferredConductorMac
+      ? ""
+      : patch.preferredConductorMac !== undefined
+        ? (normalizeMac(patch.preferredConductorMac) ?? "")
+        : this.config.preferredConductorMac;
+
     const next: StoredNetworkConfig = {
       ssid: patch.ssid !== undefined ? sanitizeAscii(patch.ssid.trim(), 64) : this.config.ssid,
       pass: patch.clearPassword
@@ -161,6 +190,7 @@ export class NetworkAdminService {
         : patch.token !== undefined && patch.token.trim() !== ""
           ? sanitizeAscii(patch.token.trim(), 128)
           : this.config.token,
+      preferredConductorMac: nextPrefMac,
       updatedMs: Date.now(),
     };
 
@@ -247,28 +277,15 @@ export class NetworkAdminService {
         { path: "/dev/cu.usbmodem11401", serialNumber: "MOCK-SAT-02", isConductor: false },
       ];
     }
-    try {
-      const list = await this.listSerialPorts();
-      const normalizedConductor = normalizeMacSerialPath(activeConductorPort);
-      const seen = new Set<string>();
-      const boards: UsbBoardPort[] = [];
-      for (const p of list) {
-        if ((p.vendorId ?? "").toLowerCase() !== "303a") continue;
-        const path = normalizeMacSerialPath(p.path);
-        if (seen.has(path)) continue;
-        seen.add(path);
-        boards.push({
-          path,
-          serialNumber: p.serialNumber ?? "",
-          isConductor: path === normalizedConductor,
-        });
-      }
-      return boards.sort(
-        (a, b) => Number(b.isConductor) - Number(a.isConductor) || a.path.localeCompare(b.path),
-      );
-    } catch {
-      return [];
-    }
+    const normalizedConductor = normalizeMacSerialPath(activeConductorPort);
+    const boards = await listEspressifUsbPorts(this.listSerialPorts);
+    return boards
+      .map((b) => ({
+        path: b.path,
+        serialNumber: b.serialNumber,
+        isConductor: b.path === normalizedConductor,
+      }))
+      .sort((a, b) => Number(b.isConductor) - Number(a.isConductor) || a.path.localeCompare(b.path));
   }
 
   async provisionUsbBoard(

@@ -1,4 +1,5 @@
 import { SerialPort } from "serialport";
+import { normalizeMacSerialPath, resolveConductorPort } from "./portDiscovery.js";
 import {
   normalizeMac,
   parseConductorLine,
@@ -42,24 +43,31 @@ export interface SerialTransportOptions {
   heartbeatMs?: number;
   reconnectDelayMs?: number;
   txPaceMs?: number;
+  preferredMac?: string | (() => string | undefined);
+  portResolver?: () => Promise<string | null>;
   portFactory?: (path: string, baudRate: number) => SerialPortLike;
 }
 
 const DEFAULT_TX_PACE_MS = 45;
 const MAX_TX_QUEUE_SIZE = 64;
+const AUTO_SCANNING_LABEL = "auto (scanning…)";
 
 export class SerialConductorTransport implements Transport {
-  private readonly portPath: string;
+  private readonly requestedPort: string;
+  private readonly autoMode: boolean;
   private readonly baudRate: number;
   private readonly heartbeatMs: number;
   private readonly reconnectDelayMs: number;
   private readonly txPaceMs: number;
+  private readonly portResolver: (() => Promise<string | null>) | null;
   private readonly portFactory: (path: string, baudRate: number) => SerialPortLike;
 
   private readonly messageListeners = new Set<(msg: ConductorMessage) => void>();
   private readonly statusListeners = new Set<(status: TransportStatus) => void>();
   private readonly txQueue: DaemonCommand[] = [];
 
+  private resolvedPort: string | null = null;
+  private connectSeq = 0;
   private port: SerialPortLike | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -71,12 +79,28 @@ export class SerialConductorTransport implements Transport {
   private disposed = false;
 
   constructor(options: SerialTransportOptions = {}) {
-    this.portPath =
-      options.portPath ?? process.env.CONDUCTOR_PORT ?? "/dev/cu.usbmodem3101";
+    const raw = (options.portPath ?? process.env.CONDUCTOR_PORT ?? "auto").trim();
+    this.autoMode = !raw || raw.toLowerCase() === "auto" || Boolean(options.portResolver);
+    this.requestedPort = this.autoMode ? "auto" : normalizeMacSerialPath(raw);
+    this.resolvedPort = this.autoMode ? null : this.requestedPort;
     this.baudRate = options.baudRate ?? 115200;
     this.heartbeatMs = options.heartbeatMs ?? 1000;
     this.reconnectDelayMs = options.reconnectDelayMs ?? 2000;
     this.txPaceMs = Math.max(0, options.txPaceMs ?? DEFAULT_TX_PACE_MS);
+    this.portResolver = this.autoMode
+      ? (options.portResolver ??
+        (async () => {
+          const pref =
+            typeof options.preferredMac === "function"
+              ? options.preferredMac()
+              : options.preferredMac;
+          const found = await resolveConductorPort({
+            explicitPort: "auto",
+            ...(pref ? { preferredMac: pref } : {}),
+          });
+          return found?.path ?? null;
+        }))
+      : null;
     this.portFactory =
       options.portFactory ??
       ((path, baudRate) =>
@@ -89,7 +113,7 @@ export class SerialConductorTransport implements Transport {
     return {
       mode: "serial",
       connected: this.connected,
-      port: this.portPath,
+      port: this.resolvedPort ?? AUTO_SCANNING_LABEL,
       ...(this.lastError ? { lastError: this.lastError } : {}),
     };
   }
@@ -246,9 +270,43 @@ export class SerialConductorTransport implements Transport {
       this.cleanupPort(prev);
     }
 
+    const seq = ++this.connectSeq;
+    if (!this.portResolver) {
+      this.openPort(this.requestedPort);
+      return;
+    }
+
+    void this.portResolver()
+      .then((foundPath) => {
+        if (this.disposed || seq !== this.connectSeq) return;
+        if (!foundPath) {
+          this.resolvedPort = null;
+          this.connected = false;
+          this.lastError = "Waiting for ESP32 USB board";
+          this.emitStatus();
+          this.scheduleReconnect();
+          return;
+        }
+        const normalized = normalizeMacSerialPath(foundPath);
+        this.resolvedPort = normalized;
+        this.emitStatus();
+        this.openPort(normalized);
+      })
+      .catch((err) => {
+        if (this.disposed || seq !== this.connectSeq) return;
+        this.resolvedPort = null;
+        this.connected = false;
+        this.lastError = err instanceof Error ? err.message : String(err);
+        this.emitStatus();
+        this.scheduleReconnect();
+      });
+  }
+
+  private openPort(targetPath: string): void {
+    if (this.disposed) return;
     let nextPort: SerialPortLike;
     try {
-      nextPort = this.portFactory(this.portPath, this.baudRate);
+      nextPort = this.portFactory(targetPath, this.baudRate);
     } catch (err) {
       this.connected = false;
       this.lastError = err instanceof Error ? err.message : String(err);

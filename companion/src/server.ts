@@ -30,6 +30,7 @@ export interface CompanionServerOptions {
   demoIntervalMs?: number;
   authToken?: string;
   configPath?: string;
+  networkAdmin?: NetworkAdminService;
   logger?: (line: string) => void;
   onRemotePing?: (ev: LoraEventRecord) => void;
 }
@@ -51,10 +52,12 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
   const transport = options.transport;
   const logger = options.logger;
   const allowLan = Boolean(options.allowLan || host === "0.0.0.0");
-  const networkAdmin = new NetworkAdminService({
-    ...(options.configPath ? { configPath: options.configPath } : {}),
-    envAuthToken: options.authToken ?? "",
-  });
+  const networkAdmin =
+    options.networkAdmin ??
+    new NetworkAdminService({
+      ...(options.configPath ? { configPath: options.configPath } : {}),
+      envAuthToken: options.authToken ?? "",
+    });
   let boundPort = requestedPort;
   let remoteTick = 0;
 
@@ -101,6 +104,9 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
   );
 
   const unsubTransport = transport.onMessage((msg) => {
+    if (msg.type === "super_seen" && msg.role === "super_conductor") {
+      networkAdmin.rememberPreferredConductorMac(msg.mac);
+    }
     if (msg.type === "remote_action") {
       const actionRes = store.onRemoteAction(msg);
       for (const cmd of actionRes.commands) transport.send(cmd);

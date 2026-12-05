@@ -350,4 +350,50 @@ describe("NetworkAdminService & Network Admin Routes", () => {
     expect(allLogs).not.toContain("ULTRA_SECRET_WIFI_PASS");
     expect(allLogs).not.toContain("DYNAMIC_BEARER_TOKEN_99");
   });
+
+  it("persists preferredConductorMac via config and auto-remembers super_conductor check-in", async () => {
+    const cfgPath = makeConfigPath();
+    const admin = new NetworkAdminService({ configPath: cfgPath, envAuthToken: "" });
+
+    expect(admin.getPreferredConductorMac()).toBe("");
+    const saved = admin.saveConfig({ preferredConductorMac: "90:70:69:84:d9:48" });
+    expect(saved.preferredConductorMac).toBe("90:70:69:84:D9:48");
+    expect(admin.getPreferredConductorMac()).toBe("90:70:69:84:D9:48");
+
+    // Reload from disk preserves preferredConductorMac
+    const reloaded = new NetworkAdminService({ configPath: cfgPath, envAuthToken: "" });
+    expect(reloaded.getPreferredConductorMac()).toBe("90:70:69:84:D9:48");
+
+    // Clearing works cleanly
+    const cleared = reloaded.saveConfig({ clearPreferredConductorMac: true });
+    expect(cleared.preferredConductorMac).toBe("");
+    expect(reloaded.getPreferredConductorMac()).toBe("");
+
+    // Server auto-remembers preferredConductorMac when a super_conductor checks in
+    const transport = new MockSwarmTransport({ heartbeatMs: 60000 });
+    server = createCompanionServer({
+      transport,
+      host: "127.0.0.1",
+      port: 0,
+      networkAdmin: reloaded,
+    });
+    const { url } = await server.start();
+
+    transport.emitMockMessage({
+      type: "super_seen",
+      mac: "90:70:69:84:D9:48",
+      role: "super_conductor",
+      rssi: 0,
+      snr: 0,
+      battPct: 255,
+      battMv: 0,
+      sessions: 1,
+      uptime: 500,
+    });
+
+    expect(reloaded.getPreferredConductorMac()).toBe("90:70:69:84:D9:48");
+    const stRes = await fetch(`${url}/api/network/status`);
+    const stJson = (await stRes.json()) as { config: { preferredConductorMac: string } };
+    expect(stJson.config.preferredConductorMac).toBe("90:70:69:84:D9:48");
+  });
 });

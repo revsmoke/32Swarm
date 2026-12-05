@@ -98,6 +98,22 @@ npm --prefix companion start
 
 Now open **`http://127.0.0.1:4242`** in your browser. You'll see live pixel-accurate previews of every physical OLED, your Heltec `128×64` Super-Nodes, one-click **Identify** buttons (flashes the real screen so you know which board is `#1` vs `#3`), a live hook/button activity feed, and a **Demo** toggle to watch the whole squad animate together.
 
+The daemon defaults to **`CONDUCTOR_PORT=auto`**: it automatically finds your Espressif USB board (and remembers your Heltec Super-Conductor MAC across macOS reboots and USB port renumbering!).
+
+### Auto-Start on macOS (Set & Forget)
+Want 32Swarm running quietly in the background every time you log in — with zero terminal windows left open?
+
+```bash
+# Install and start the macOS LaunchAgent (auto-detects USB Conductor; add --lan for local Wi-Fi boards)
+./hooks/swarm-daemon install --lan
+
+# Handy day-to-day commands
+./hooks/swarm-daemon status
+./hooks/swarm-daemon logs -n 40
+./hooks/swarm-daemon restart
+./hooks/swarm-daemon uninstall
+```
+
 ### Step 5: Connect Claude Code, Antigravity, Codex, or Any Command
 
 All hooks are **strictly fail-open** (sub-second timeout, always exit `0`), so if you turn off the daemon, your editor never slows down or breaks. Board labels and Live Activity Feed events automatically tag each agent by source (`CC:`, `AGY:`, `CDX:`) so you can tell who's who at a glance.

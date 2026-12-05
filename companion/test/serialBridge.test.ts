@@ -361,4 +361,52 @@ describe("SerialConductorTransport", () => {
     vi.advanceTimersByTime(500);
     expect(secondPort.written).toHaveLength(1);
   });
+
+  it("auto-detects USB port dynamically on connect and re-resolves new port after unplug/renumber", async () => {
+    vi.useFakeTimers();
+    const openedPaths: string[] = [];
+    const createdPorts: FakeSerialPort[] = [];
+    const availableQueue: Array<string | null> = [
+      null,
+      "/dev/cu.usbmodem11301",
+      "/dev/cu.usbmodem14201",
+    ];
+
+    const transport = new SerialConductorTransport({
+      portPath: "auto",
+      heartbeatMs: 60000,
+      reconnectDelayMs: 500,
+      portResolver: async () => availableQueue.shift() ?? null,
+      portFactory: (path) => {
+        openedPaths.push(path);
+        const p = new FakeSerialPort();
+        createdPorts.push(p);
+        return p;
+      },
+    });
+
+    // 1. Initially scanning with no board plugged in
+    await vi.advanceTimersByTimeAsync(0);
+    expect(transport.status().connected).toBe(false);
+    expect(transport.status().port).toBe("auto (scanning…)");
+    expect(openedPaths).toEqual([]);
+
+    // 2. Board plugged in on next reconnect scan -> resolves /dev/cu.usbmodem11301
+    await vi.advanceTimersByTimeAsync(500);
+    expect(openedPaths).toEqual(["/dev/cu.usbmodem11301"]);
+    expect(transport.status().port).toBe("/dev/cu.usbmodem11301");
+    createdPorts[0]!.open();
+    expect(transport.status().connected).toBe(true);
+
+    // 3. Unplugged & macOS renumbers USB port -> reconnect re-resolves /dev/cu.usbmodem14201
+    createdPorts[0]!.emit("close");
+    expect(transport.status().connected).toBe(false);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(openedPaths).toEqual(["/dev/cu.usbmodem11301", "/dev/cu.usbmodem14201"]);
+    expect(transport.status().port).toBe("/dev/cu.usbmodem14201");
+    createdPorts[1]!.open();
+    expect(transport.status().connected).toBe(true);
+
+    await transport.close();
+  });
 });

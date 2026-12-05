@@ -93,8 +93,14 @@ export async function handleNetworkRoute(
       ...(typeof body.pass === "string" ? { pass: body.pass } : {}),
       ...(typeof body.url === "string" ? { url: body.url } : {}),
       ...(typeof body.token === "string" ? { token: body.token } : {}),
+      ...(typeof body.preferredConductorMac === "string"
+        ? { preferredConductorMac: body.preferredConductorMac }
+        : {}),
       ...(typeof body.clearPassword === "boolean" ? { clearPassword: body.clearPassword } : {}),
       ...(typeof body.clearToken === "boolean" ? { clearToken: body.clearToken } : {}),
+      ...(typeof body.clearPreferredConductorMac === "boolean"
+        ? { clearPreferredConductorMac: body.clearPreferredConductorMac }
+        : {}),
     });
     ctx.logger?.(
       `[swarm-faces] [network] saved config (ssid=${config.ssid || "-"}, hasPass=${config.hasPassword}, hasToken=${config.hasToken})`,

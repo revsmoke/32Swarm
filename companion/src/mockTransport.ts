@@ -144,6 +144,10 @@ export class MockSwarmTransport implements Transport {
     });
   }
 
+  emitMockMessage(msg: ConductorMessage): void {
+    this.emit(msg);
+  }
+
   close(): void {
     if (this.heartbeatTimer) {
       clearInterval(this.heartbeatTimer);

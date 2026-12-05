@@ -1,0 +1,284 @@
+#!/usr/bin/env bash
+# 32Swarm macOS LaunchAgent manager (zero hardcoded user paths)
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+COMPANION_DIR="$REPO_DIR/companion"
+TSX_BIN="$COMPANION_DIR/node_modules/.bin/tsx"
+CLI_ENTRY="$COMPANION_DIR/src/cli.ts"
+
+LABEL="com.revsmoke.32swarm"
+PLIST_PATH="${SWARM_PLIST_PATH:-$HOME/Library/LaunchAgents/${LABEL}.plist}"
+LOG_DIR="${SWARM_LOG_DIR:-$HOME/Library/Logs}"
+STDOUT_LOG="$LOG_DIR/32swarm.log"
+STDERR_LOG="$LOG_DIR/32swarm.err.log"
+DAEMON_URL="${SWARM_FACES_URL:-http://127.0.0.1:4242}"
+
+detect_node() {
+  if [ -n "${SWARM_NODE_BIN:-}" ] && [ -x "$SWARM_NODE_BIN" ]; then
+    printf '%s\n' "$SWARM_NODE_BIN"
+    return 0
+  fi
+  local found=""
+  found="$(command -v node 2>/dev/null || true)"
+  if [ -n "$found" ] && [ -x "$found" ]; then
+    printf '%s\n' "$found"
+    return 0
+  fi
+  for candidate in /opt/homebrew/bin/node /usr/local/bin/node; do
+    if [ -x "$candidate" ]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  echo "Error: Node.js binary not found in PATH, /opt/homebrew/bin, or /usr/local/bin." >&2
+  return 1
+}
+
+xml_escape() {
+  local s="$1"
+  s="${s//&/&amp;}"
+  s="${s//</&lt;}"
+  s="${s//>/&gt;}"
+  s="${s//\"/&quot;}"
+  s="${s//\'/&apos;}"
+  printf '%s' "$s"
+}
+
+usage() {
+  cat <<'EOF'
+Usage: swarm-daemon <command> [options]
+
+Manage the 32Swarm Companion Daemon as a macOS LaunchAgent (com.revsmoke.32swarm).
+
+Commands:
+  install [--lan] [--port auto|/dev/cu....]     Install & start LaunchAgent
+  uninstall                                     Stop & remove LaunchAgent
+  restart                                       Restart running LaunchAgent
+  status                                        Show LaunchAgent & live HUD health
+  logs [-n 40]                                  Tail stdout and stderr daemon logs
+  print-plist [--lan] [--port auto|/dev/cu....] Print generated LaunchAgent XML plist
+  --help, -h                                    Show this help message
+
+Options:
+  --lan                   Bind 0.0.0.0 (ALLOW_LAN=1) for local Wi-Fi ESP32 boards
+  --port <port|auto>      Conductor USB port or "auto" (default: auto)
+EOF
+}
+
+parse_plist_flags() {
+  FLAG_LAN=0
+  FLAG_PORT="auto"
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --lan)
+        FLAG_LAN=1
+        shift
+        ;;
+      --port)
+        if [ "$#" -lt 2 ]; then
+          echo "Error: --port requires a value (e.g. auto or /dev/cu.usbmodemXXXX)" >&2
+          exit 2
+        fi
+        FLAG_PORT="$2"
+        shift 2
+        ;;
+      *)
+        echo "Error: unknown option '$1'" >&2
+        usage >&2
+        exit 2
+        ;;
+    esac
+  done
+}
+
+render_plist() {
+  local node_bin
+  node_bin="$(detect_node)"
+  local node_dir
+  node_dir="$(dirname "$node_bin")"
+  local path_env="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+  case ":$path_env:" in
+    *":$node_dir:"*) ;;
+    *) path_env="${node_dir}:${path_env}" ;;
+  esac
+
+  local esc_label esc_node esc_tsx esc_cli esc_workdir esc_path esc_port esc_out esc_err
+  esc_label="$(xml_escape "$LABEL")"
+  esc_node="$(xml_escape "$node_bin")"
+  esc_tsx="$(xml_escape "$TSX_BIN")"
+  esc_cli="$(xml_escape "$CLI_ENTRY")"
+  esc_workdir="$(xml_escape "$COMPANION_DIR")"
+  esc_path="$(xml_escape "$path_env")"
+  esc_port="$(xml_escape "$FLAG_PORT")"
+  esc_out="$(xml_escape "$STDOUT_LOG")"
+  esc_err="$(xml_escape "$STDERR_LOG")"
+
+  cat <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>${esc_label}</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>${esc_node}</string>
+    <string>${esc_tsx}</string>
+    <string>${esc_cli}</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>${esc_workdir}</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>${esc_path}</string>
+    <key>CONDUCTOR_PORT</key>
+    <string>${esc_port}</string>
+EOF
+  if [ "$FLAG_LAN" -eq 1 ]; then
+    cat <<'EOF'
+    <key>ALLOW_LAN</key>
+    <string>1</string>
+EOF
+  fi
+  cat <<EOF
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>5</integer>
+  <key>StandardOutPath</key>
+  <string>${esc_out}</string>
+  <key>StandardErrorPath</key>
+  <string>${esc_err}</string>
+</dict>
+</plist>
+EOF
+}
+
+cmd_install() {
+  parse_plist_flags "$@"
+  if [ ! -x "$TSX_BIN" ]; then
+    echo "Error: companion dependencies not installed. Run: npm --prefix companion install" >&2
+    exit 1
+  fi
+  local uid
+  uid="$(id -u)"
+  mkdir -p "$(dirname "$PLIST_PATH")" "$LOG_DIR"
+  render_plist > "$PLIST_PATH"
+  chmod 0644 "$PLIST_PATH"
+
+  /bin/launchctl bootout "gui/${uid}/${LABEL}" >/dev/null 2>&1 || true
+  /bin/launchctl bootstrap "gui/${uid}" "$PLIST_PATH"
+
+  echo "Installed LaunchAgent: $PLIST_PATH"
+  echo "Logs: $STDOUT_LOG (and $STDERR_LOG)"
+
+  local ok=0
+  for _ in $(seq 1 20); do
+    if /usr/bin/curl -sf --connect-timeout 0.5 --max-time 1.0 "${DAEMON_URL}/api/health" >/dev/null 2>&1; then
+      ok=1
+      break
+    fi
+    sleep 0.25
+  done
+
+  if [ "$ok" -eq 1 ]; then
+    echo "Health check OK (${DAEMON_URL}/api/health):"
+    /usr/bin/curl -sf "${DAEMON_URL}/api/health"
+    echo ""
+  else
+    echo "Warning: daemon did not answer ${DAEMON_URL}/api/health yet. Run: $0 logs" >&2
+  fi
+}
+
+cmd_uninstall() {
+  local uid
+  uid="$(id -u)"
+  /bin/launchctl bootout "gui/${uid}/${LABEL}" >/dev/null 2>&1 || true
+  rm -f "$PLIST_PATH"
+  echo "Uninstalled LaunchAgent (${LABEL}) and removed ${PLIST_PATH}."
+}
+
+cmd_restart() {
+  local uid
+  uid="$(id -u)"
+  /bin/launchctl kickstart -k "gui/${uid}/${LABEL}"
+  echo "Restarted LaunchAgent (${LABEL})."
+}
+
+cmd_status() {
+  local uid
+  uid="$(id -u)"
+  echo "=== LaunchAgent (${LABEL}) ==="
+  if /bin/launchctl print "gui/${uid}/${LABEL}" 2>/dev/null | grep -E 'state =|pid =|last exit code =|path =' | head -n 10; then
+    true
+  else
+    echo "Not loaded (plist: $PLIST_PATH)"
+  fi
+
+  echo ""
+  echo "=== Companion Health (${DAEMON_URL}) ==="
+  local health
+  if health="$(/usr/bin/curl -sf --connect-timeout 0.5 --max-time 1.5 "${DAEMON_URL}/api/health" 2>/dev/null)"; then
+    echo "$health"
+    local boards
+    if boards="$(/usr/bin/curl -sf --connect-timeout 0.5 --max-time 1.5 "${DAEMON_URL}/api/boards" 2>/dev/null)"; then
+      local count
+      count="$(printf '%s' "$boards" | "$(detect_node)" -e 'const fs=require("fs");const d=JSON.parse(fs.readFileSync(0,"utf8"));console.log((d.boards||[]).length + " board(s), " + (d.superNodes||[]).length + " super-node(s), " + (d.virtualSessions||[]).length + " virtual")' 2>/dev/null || true)"
+      [ -n "$count" ] && echo "Active: $count"
+    fi
+  else
+    echo "Offline (not reachable at ${DAEMON_URL})"
+  fi
+}
+
+cmd_logs() {
+  local lines="40"
+  if [ "${1:-}" = "-n" ] && [ -n "${2:-}" ]; then
+    lines="$2"
+  fi
+  echo "=== $STDOUT_LOG ==="
+  [ -f "$STDOUT_LOG" ] && tail -n "$lines" "$STDOUT_LOG" || echo "(no stdout log yet)"
+  echo ""
+  echo "=== $STDERR_LOG ==="
+  [ -f "$STDERR_LOG" ] && tail -n "$lines" "$STDERR_LOG" || echo "(no stderr log yet)"
+}
+
+case "${1:-}" in
+  print-plist)
+    shift
+    parse_plist_flags "$@"
+    render_plist
+    ;;
+  install)
+    shift
+    cmd_install "$@"
+    ;;
+  uninstall)
+    cmd_uninstall
+    ;;
+  restart)
+    cmd_restart
+    ;;
+  status)
+    cmd_status
+    ;;
+  logs)
+    shift
+    cmd_logs "$@"
+    ;;
+  -h|--help|"")
+    usage
+    exit 0
+    ;;
+  *)
+    echo "Error: unknown command '$1'" >&2
+    usage >&2
+    exit 2
+    ;;
+esac

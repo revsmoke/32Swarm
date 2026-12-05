@@ -11,6 +11,7 @@ const CLAUDE_HOOK = resolve(HOOKS_DIR, "claude-hook.sh");
 const ANTIGRAVITY_HOOK = resolve(HOOKS_DIR, "antigravity-hook.sh");
 const AGY_HOOK = resolve(HOOKS_DIR, "agy-hook.sh");
 const CODEX_HOOK = resolve(HOOKS_DIR, "codex-hook.sh");
+const SWARM_DAEMON = resolve(HOOKS_DIR, "swarm-daemon");
 
 function runCmd(
   cmd: string,
@@ -402,6 +403,33 @@ describe("hooks CLI and scripts integration", () => {
       });
     } finally {
       rmSync(disableFile, { force: true });
+    }
+  });
+
+  it("generates valid LaunchAgent XML plist via hooks/swarm-daemon print-plist and --help", async () => {
+    const helpRes = await runCmd(SWARM_DAEMON, ["--help"]);
+    expect(helpRes.status).toBe(0);
+    expect(helpRes.stdout).toContain("install");
+    expect(helpRes.stdout).toContain("print-plist");
+
+    const plistRes = await runCmd(SWARM_DAEMON, ["print-plist"]);
+    expect(plistRes.status).toBe(0);
+    expect(plistRes.stdout).toContain("<string>com.revsmoke.32swarm</string>");
+    expect(plistRes.stdout).toContain("<key>CONDUCTOR_PORT</key>");
+    expect(plistRes.stdout).toContain("<string>auto</string>");
+    expect(plistRes.stdout).toContain("<key>PATH</key>");
+    expect(plistRes.stdout).toContain("/opt/homebrew/bin");
+    expect(plistRes.stdout).not.toContain("<key>ALLOW_LAN</key>");
+
+    const lanRes = await runCmd(SWARM_DAEMON, ["print-plist", "--lan", "--port", "/dev/cu.usbmodem11301"]);
+    expect(lanRes.status).toBe(0);
+    expect(lanRes.stdout).toContain("<key>ALLOW_LAN</key>");
+    expect(lanRes.stdout).toContain("<string>1</string>");
+    expect(lanRes.stdout).toContain("<string>/dev/cu.usbmodem11301</string>");
+
+    if (process.platform === "darwin") {
+      const lint = await runCmd("/usr/bin/plutil", ["-lint", "-"], { input: lanRes.stdout });
+      expect(lint.status).toBe(0);
     }
   });
 });
