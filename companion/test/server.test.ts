@@ -223,7 +223,7 @@ describe("createCompanionServer", () => {
     };
     expect(claudeJson.ok).toBe(true);
     expect(claudeJson.board).toMatchObject({
-      label: "esp32-c3-oled",
+      label: "CC:esp32-c3-ole",
       mood: "coding",
       subtext: "Bash",
       sessionId: "claude-sess-1",
@@ -319,12 +319,12 @@ describe("createCompanionServer", () => {
     // Wait a tiny tick for WS frames
     await new Promise((r) => setTimeout(r, 30));
 
-    expect(wsEvents.some((e) => e.kind === "hook" && e.hookEvent === "PreToolUse")).toBe(true);
+    expect(wsEvents.some((e) => e.kind === "hook" && e.hookEvent === "CC:PreToolUse")).toBe(true);
     expect(wsEvents.some((e) => e.kind === "agent" && e.label === "Build")).toBe(true);
     expect(wsEvents.some((e) => e.kind === "button" && e.gesture === "double")).toBe(true);
 
     expect(
-      logs.some((l) => l.includes("[hook]") && l.includes("PreToolUse") && l.includes("ses=bd83354293")),
+      logs.some((l) => l.includes("[hook]") && l.includes("CC:PreToolUse") && l.includes("ses=bd83354293")),
     ).toBe(true);
     expect(
       logs.some((l) => l.includes("[agent]") && l.includes("Build") && l.includes("npm ok")),

@@ -5,6 +5,7 @@ import { WebSocket, WebSocketServer } from "ws";
 import { translateAntigravityHookPayload } from "./antigravityHooks.js";
 import { handleBoardRoute } from "./boardRoutes.js";
 import { translateClaudeHookPayload } from "./claudeHooks.js";
+import { translateCodexHookPayload } from "./codexHooks.js";
 import { SwarmDemoController } from "./demo.js";
 import {
   corsHeaders,
@@ -239,22 +240,27 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
 
       if (
         method === "POST" &&
-        (pathname === "/api/hooks/claude" || pathname === "/api/hooks/antigravity")
+        (pathname === "/api/hooks/claude" ||
+          pathname === "/api/hooks/antigravity" ||
+          pathname === "/api/hooks/codex")
       ) {
         const body = await readJsonBody(req);
         if (!body) {
           sendJson(req, res, 400, { error: "Invalid JSON body" });
           return;
         }
-        const isAgy = pathname === "/api/hooks/antigravity";
-        const translated = isAgy
-          ? translateAntigravityHookPayload(body)
-          : translateClaudeHookPayload(body);
+        const hookSource =
+          pathname === "/api/hooks/antigravity"
+            ? { prefix: "AGY", translate: translateAntigravityHookPayload }
+            : pathname === "/api/hooks/codex"
+              ? { prefix: "CDX", translate: translateCodexHookPayload }
+              : { prefix: "CC", translate: translateClaudeHookPayload };
+        const translated = hookSource.translate(body);
         if (!translated) {
           sendJson(req, res, 200, { ok: true, ignored: true });
           return;
         }
-        const displayHookEvent = isAgy ? `AGY:${translated.hookEvent}` : translated.hookEvent;
+        const displayHookEvent = `${hookSource.prefix}:${translated.hookEvent}`;
         const result = store.applyAgentUpdate({
           ...translated,
           lastEvent: displayHookEvent,

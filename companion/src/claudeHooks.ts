@@ -28,10 +28,10 @@ function deriveAgentName(cwd: unknown): string {
     const trimmed = cwd.trim().replace(/[\\/]+$/, "");
     if (trimmed) {
       const base = sanitizeAscii(basename(trimmed), MAX_LABEL_LEN).trim();
-      if (base) return base;
+      if (base) return sanitizeAscii(`CC:${base}`, MAX_LABEL_LEN);
     }
   }
-  return "Claude";
+  return "CC:Claude";
 }
 
 function cleanToolName(raw: unknown): string {

@@ -272,7 +272,7 @@ describe("Phase 9 LoRa Super-Nodes & Remote Actions", () => {
         cwd: "/Users/dev/pocket-repo",
       }),
     });
-    expect(sent.some((c) => c.type === "session_sync" && c.label === "pocket-repo")).toBe(true);
+    expect(sent.some((c) => c.type === "session_sync" && c.label === "CC:pocket-repo")).toBe(true);
 
     // Authenticated GET /api/remote/sync returns compact sessions + tick
     const syncRes = await fetch(`${url}/api/remote/sync`, {
@@ -284,7 +284,7 @@ describe("Phase 9 LoRa Super-Nodes & Remote Actions", () => {
       sessions: Array<{ sid: string; label: string; mood: string; slot: number }>;
     };
     expect(typeof syncBody.tick).toBe("number");
-    expect(syncBody.sessions.some((s) => s.label === "pocket-repo" && s.mood === "needs_input")).toBe(true);
+    expect(syncBody.sessions.some((s) => s.label === "CC:pocket-repo" && s.mood === "needs_input")).toBe(true);
 
     // Authenticated POST /api/remote/event accepts remote_action ping & ack
     const pingEvRes = await fetch(`${url}/api/remote/event`, {
@@ -303,7 +303,7 @@ describe("Phase 9 LoRa Super-Nodes & Remote Actions", () => {
       }),
     });
     expect(pingEvRes.status).toBe(200);
-    expect(pings).toEqual(["pocket-repo"]);
+    expect(pings).toEqual(["CC:pocket-repo"]);
     expect(logs.some((l) => l.includes("[lora]") && l.includes("ping"))).toBe(true);
 
     // Authenticated POST /api/remote/event accepts idle-Pocket ping with empty sid: ""
@@ -323,7 +323,7 @@ describe("Phase 9 LoRa Super-Nodes & Remote Actions", () => {
       }),
     });
     expect(idlePingRes.status).toBe(200);
-    expect(pings).toEqual(["pocket-repo", "Pocket"]);
+    expect(pings).toEqual(["CC:pocket-repo", "Pocket"]);
     expect(server.store.getEvents()[0]).toMatchObject({
       kind: "lora",
       action: "ping",

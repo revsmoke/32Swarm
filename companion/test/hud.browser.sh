@@ -128,8 +128,8 @@ FEED_CHECK=$(playwright-cli -s="$SESSION" eval "() => ({
   text: document.getElementById('event-feed')?.textContent?.trim()
 })")
 echo "$FEED_CHECK"
-echo "$FEED_CHECK" | grep -q "PreToolUse"
-echo "$FEED_CHECK" | grep -q "esp32-c3-oled"
+echo "$FEED_CHECK" | grep -q "CC:PreToolUse"
+echo "$FEED_CHECK" | grep -q "CC:esp32-c3-ole"
 echo "$FEED_CHECK" | grep -q "Bash"
 
 echo "[hud-e2e] Clicking 'Reset Idle' and verifying all boards reset to idle..."
@@ -163,7 +163,7 @@ echo "$OVERFLOW_STATE"
 echo "$OVERFLOW_STATE" | grep -q '"virtCount": "1"'
 echo "$OVERFLOW_STATE" | grep -q '"virtCards": 1'
 echo "$OVERFLOW_STATE" | grep -q '72x40'
-echo "$OVERFLOW_STATE" | grep -q 'repo-5'
+echo "$OVERFLOW_STATE" | grep -q 'CC:repo-5'
 
 echo "[hud-e2e] Assigning 5th virtual agent onto Board #1 (displacing repo-1 to Virtual)..."
 playwright-cli -s="$SESSION" eval "() => {
@@ -178,8 +178,8 @@ AFTER_ASSIGN=$(playwright-cli -s="$SESSION" eval "() => ({
   virtLabels: Array.from(document.querySelectorAll('.virtual-card .virtual-label')).map(el => el.textContent?.trim())
 })")
 echo "$AFTER_ASSIGN"
-echo "$AFTER_ASSIGN" | grep -q '"board1Label": "repo-5"'
-echo "$AFTER_ASSIGN" | grep -q 'repo-1'
+echo "$AFTER_ASSIGN" | grep -q '"board1Label": "CC:repo-5"'
+echo "$AFTER_ASSIGN" | grep -q 'CC:repo-1'
 
 echo "[hud-e2e] Swapping Board #1 <-> Board #2..."
 playwright-cli -s="$SESSION" eval "() => {
@@ -195,8 +195,8 @@ AFTER_SWAP=$(playwright-cli -s="$SESSION" eval "() => ({
   board2Label: document.querySelectorAll('.board-card input[name=\"label\"]')[1]?.value
 })")
 echo "$AFTER_SWAP"
-echo "$AFTER_SWAP" | grep -q '"board1Label": "repo-2"'
-echo "$AFTER_SWAP" | grep -q '"board2Label": "repo-5"'
+echo "$AFTER_SWAP" | grep -q '"board1Label": "CC:repo-2"'
+echo "$AFTER_SWAP" | grep -q '"board2Label": "CC:repo-5"'
 
 echo "[hud-e2e] Verifying LoRa Super-Node 128x64 OLED bezel, Identify button, & LORA feed entry..."
 SUPER_CHECK=$(playwright-cli -s="$SESSION" eval "() => ({
@@ -232,7 +232,7 @@ sleep 0.35
 LORA_FEED=$(playwright-cli -s="$SESSION" eval "() => document.getElementById('event-feed')?.textContent?.trim()")
 echo "$LORA_FEED"
 echo "$LORA_FEED" | grep -q 'LORA ACK'
-echo "$LORA_FEED" | grep -q 'repo-5'
+echo "$LORA_FEED" | grep -q 'CC:repo-5'
 
 echo "[hud-e2e] Verifying Wi-Fi & Tailscale Admin panel, Save & Push to USB Boards..."
 NET_INIT=$(playwright-cli -s="$SESSION" eval "() => ({

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { translateClaudeHookPayload } from "../src/claudeHooks.js";
 
 describe("translateClaudeHookPayload", () => {
-  it("derives short agent name (<=15 chars) from cwd basename or defaults to Claude", () => {
+  it("derives short CC:<repo> agent name (<=15 chars) from cwd basename or defaults to CC:Claude", () => {
     expect(
       translateClaudeHookPayload({
         hook_event_name: "SessionStart",
@@ -10,7 +10,7 @@ describe("translateClaudeHookPayload", () => {
         cwd: "/Users/dev/esp32-c3-oled",
       }),
     ).toEqual({
-      agent: "esp32-c3-oled",
+      agent: "CC:esp32-c3-ole",
       state: "idle",
       subtext: "Ready",
       hookEvent: "SessionStart",
@@ -22,6 +22,7 @@ describe("translateClaudeHookPayload", () => {
       hook_event_name: "UserPromptSubmit",
       cwd: "/tmp/super-extremely-long-repository-name/",
     });
+    expect(longCwd?.agent.startsWith("CC:")).toBe(true);
     expect(longCwd?.agent.length).toBeLessThanOrEqual(15);
     expect(longCwd?.state).toBe("thinking");
     expect(longCwd?.subtext).toBe("Thinking...");
@@ -29,7 +30,7 @@ describe("translateClaudeHookPayload", () => {
     const noCwd = translateClaudeHookPayload({
       hook_event_name: "UserPromptSubmit",
     });
-    expect(noCwd?.agent).toBe("Claude");
+    expect(noCwd?.agent).toBe("CC:Claude");
   });
 
   it("maps PreToolUse coding vs non-coding tools, PostToolUse, and PostToolUseFailure", () => {
@@ -132,7 +133,7 @@ describe("translateClaudeHookPayload", () => {
         session_id: "s-end",
       }),
     ).toEqual({
-      agent: "Claude",
+      agent: "CC:Claude",
       state: "idle",
       subtext: "Ended",
       hookEvent: "SessionEnd",

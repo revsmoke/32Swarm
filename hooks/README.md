@@ -30,17 +30,17 @@ Repo-local CLI and lifecycle hooks for driving the 4-board ESP32-C3 OLED Swarm F
 
 Set `SWARM_FACES_URL` to override the default companion URL (`http://127.0.0.1:4242`).
 
-## 2. Claude Code Native Hooks
+## 2. Claude Code Native Hooks (`CC:`)
 
-`hooks/claude-hook.sh` reads Claude Code hook JSON from `stdin` and posts it to `POST /api/hooks/claude`. It is strictly **fail-open** (`0.5s` connect timeout, always exits `0`), so Claude Code never blocks if the companion daemon is stopped.
+`hooks/claude-hook.sh` reads Claude Code hook JSON from `stdin` and posts it to `POST /api/hooks/claude`. Board labels and Activity Feed pills are prefixed with `CC:` (e.g. `CC:<repo>`, `CC:PreToolUse`). It is strictly **fail-open** (`0.5s` connect timeout, always exits `0`), so Claude Code never blocks if the companion daemon is stopped.
 
-Multiple concurrent Claude Code sessions automatically claim Slots `#1–#4` via their `session_id` and release their board back to `idle` on `SessionEnd`. Any real hook event also auto-stops Demo mode.
+Multiple concurrent sessions automatically claim Slots `#1–#4` via their `session_id` and release their board back to `idle` on `SessionEnd`. Any real hook event also auto-stops Demo mode.
 
-To enable globally, merge the `"hooks"` block from [`hooks/claude-settings.example.json`](./claude-settings.example.json) into `~/.claude/settings.json`.
+To enable globally, merge the `"hooks"` block from [`hooks/claude-settings.example.json`](./claude-settings.example.json) into `~/.claude/settings.json` (replacing `/path/to/32Swarm` with your clone path).
 
-## 3. Antigravity Native Hooks & Manual Wrapper
+## 3. Antigravity Native Hooks (`AGY:`) & Manual Wrapper
 
-- **Native Antigravity lifecycle hooks (`hooks/agy-hook.sh`):** Wired in `~/.gemini/config/hooks.json` under `"swarm-faces"` for `SessionStart`, `PreInvocation`, `PostToolUse`, and `Stop` (never `PreToolUse`). Always outputs `{}` and exits `0`, and obeys the exact same `./hooks/swarm-face hooks off|on` kill switch.
+- **Native Antigravity lifecycle hooks (`hooks/agy-hook.sh`):** Wired in `~/.gemini/config/hooks.json` under `"swarm-faces"` for `SessionStart`, `PreInvocation`, `PostToolUse`, and `Stop` (never `PreToolUse`). Labels and feed entries use the `AGY:` prefix (e.g. `AGY:<repo>`, `AGY:PostToolUse`). Always outputs `{}` and exits `0`, and obeys the exact same `./hooks/swarm-face hooks off|on` kill switch.
 - **Manual / custom shell wrapper (`hooks/antigravity-hook.sh`):**
 
 ```bash
@@ -48,3 +48,12 @@ To enable globally, merge the `"hooks"` block from [`hooks/claude-settings.examp
 ./hooks/antigravity-hook.sh coding Antigravity "Editing server.ts" "session-1"
 ./hooks/antigravity-hook.sh done Antigravity "All green" "session-1"
 ```
+
+## 4. OpenAI Codex CLI & Codex Desktop Native Hooks (`CDX:`)
+
+`hooks/codex-hook.sh` reads Codex hook JSON from `stdin` and posts it to `POST /api/hooks/codex`. It uses explicit `/usr/bin/curl` (safe under Codex Desktop's minimal macOS `launchd` `PATH`), prints **zero** stdout, always exits `0`, and obeys the shared `./hooks/swarm-face hooks off|on` kill switch.
+
+Board labels and Activity Feed pills are prefixed with `CDX:` (e.g. `CDX:<repo>`, `CDX:PreToolUse`).
+
+1. Merge the `"hooks"` entries from [`hooks/codex-hooks.example.json`](./codex-hooks.example.json) into `~/.codex/hooks.json` (replacing `/path/to/32Swarm` with your clone path).
+2. **One-time trust approval:** In Codex CLI run `/hooks`, or in Codex Desktop open **Settings → Hooks** to approve the new hook entries.

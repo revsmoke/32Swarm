@@ -10,6 +10,7 @@ const SWARM_FACE = resolve(HOOKS_DIR, "swarm-face");
 const CLAUDE_HOOK = resolve(HOOKS_DIR, "claude-hook.sh");
 const ANTIGRAVITY_HOOK = resolve(HOOKS_DIR, "antigravity-hook.sh");
 const AGY_HOOK = resolve(HOOKS_DIR, "agy-hook.sh");
+const CODEX_HOOK = resolve(HOOKS_DIR, "codex-hook.sh");
 
 function runCmd(
   cmd: string,
@@ -126,7 +127,7 @@ describe("hooks CLI and scripts integration", () => {
     expect(claudeRes.status).toBe(0);
     const claudeBoard = server.store.getBoards().find((b) => b.sessionId === "claude-live-1");
     expect(claudeBoard).toMatchObject({
-      label: "esp32-c3-oled",
+      label: "CC:esp32-c3-ole",
       mood: "needs_input",
       subtext: "Allow Bash?",
     });
@@ -336,6 +337,68 @@ describe("hooks CLI and scripts integration", () => {
         kind: "hook",
         hookEvent: "AGY:PostToolUse",
         label: "AGY:mapbox",
+      });
+    } finally {
+      rmSync(disableFile, { force: true });
+    }
+  });
+
+  it("runs hooks/codex-hook.sh with empty stdout on offline, disabled, and live PreToolUse apply_patch", async () => {
+    const { rmSync, writeFileSync } = await import("node:fs");
+    const disableFile = `/tmp/swarm-faces-cdx-dis-${process.pid}-${Date.now()}`;
+
+    // 1. Offline daemon -> empty stdout and exit 0
+    const offRes = await runCmd(CODEX_HOOK, [], {
+      env: { ...process.env, SWARM_FACES_URL: "http://127.0.0.1:1", SWARM_FACES_DISABLE_FILE: disableFile },
+      input: JSON.stringify({ hook_event_name: "SessionStart", session_id: "cdx-off" }),
+    });
+    expect(offRes.status).toBe(0);
+    expect(offRes.stdout).toBe("");
+
+    const transport = new MockSwarmTransport({ heartbeatMs: 60000 });
+    server = createCompanionServer({ transport, host: "127.0.0.1", port: 0 });
+    const { url } = await server.start();
+
+    try {
+      // 2. Disabled via sentinel -> empty stdout, exit 0, zero requests
+      writeFileSync(disableFile, "");
+      const disRes = await runCmd(CODEX_HOOK, [], {
+        env: { ...process.env, SWARM_FACES_URL: url, SWARM_FACES_DISABLE_FILE: disableFile },
+        input: JSON.stringify({
+          hook_event_name: "PreToolUse",
+          tool_name: "apply_patch",
+          session_id: "cdx-disabled",
+          cwd: "/Users/dev/32Swarm",
+        }),
+      });
+      expect(disRes.status).toBe(0);
+      expect(disRes.stdout).toBe("");
+      expect(server.store.getBoards().find((b) => b.sessionId === "cdx-disabled")).toBeUndefined();
+
+      // 3. Enabled & online -> delivers live PreToolUse apply_patch -> coding + CDX:PreToolUse
+      rmSync(disableFile, { force: true });
+      const liveRes = await runCmd(CODEX_HOOK, [], {
+        env: { ...process.env, SWARM_FACES_URL: url, SWARM_FACES_DISABLE_FILE: disableFile },
+        input: JSON.stringify({
+          hook_event_name: "PreToolUse",
+          tool_name: "apply_patch",
+          session_id: "cdx-live-42",
+          cwd: "/Users/dev/32Swarm",
+        }),
+      });
+      expect(liveRes.status).toBe(0);
+      expect(liveRes.stdout).toBe("");
+
+      const bound = server.store.getBoards().find((b) => b.sessionId === "cdx-live-42");
+      expect(bound).toMatchObject({
+        label: "CDX:32Swarm",
+        mood: "coding",
+        subtext: "apply_patch",
+      });
+      expect(server.store.getEvents()[0]).toMatchObject({
+        kind: "hook",
+        hookEvent: "CDX:PreToolUse",
+        label: "CDX:32Swarm",
       });
     } finally {
       rmSync(disableFile, { force: true });

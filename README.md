@@ -2,7 +2,7 @@
 
 **Tiny animated OLED desk buddies for your AI coding agents — over ~2 ms ESP-NOW, multi-mile 915 MHz LoRa, and Wi-Fi / Tailscale.**
 
-Pull up a chair. No pop quizzes today — just a clean, step-by-step walkthrough to turn a handful of inexpensive ESP32 OLED boards into a living, blinking mission-control desk squad for **Claude Code**, **Antigravity**, or any terminal script you like to run.
+Pull up a chair. No pop quizzes today — just a clean, step-by-step walkthrough to turn a handful of inexpensive ESP32 OLED boards into a living, blinking mission-control desk squad for **Claude Code (`CC:`)**, **Antigravity (`AGY:`)**, **OpenAI Codex CLI / Desktop (`CDX:`)**, or any terminal script you like to run.
 
 Every time an AI agent starts thinking, edits a file, finishes a build, hits an error, or waits for your permission, one of your little screens makes a face at you. And if you wander away from your desk with a pocket LoRa board, your agents stay right in your hand — miles away over 915 MHz radio or anywhere on Earth over Tailscale.
 
@@ -98,20 +98,21 @@ npm --prefix companion start
 
 Now open **`http://127.0.0.1:4242`** in your browser. You'll see live pixel-accurate previews of every physical OLED, your Heltec `128×64` Super-Nodes, one-click **Identify** buttons (flashes the real screen so you know which board is `#1` vs `#3`), a live hook/button activity feed, and a **Demo** toggle to watch the whole squad animate together.
 
-### Step 5: Connect Claude Code, Antigravity, or Any Command
+### Step 5: Connect Claude Code, Antigravity, Codex, or Any Command
 
-All hooks are **strictly fail-open** (sub-second timeout, always exit `0`), so if you turn off the daemon, your editor never slows down or breaks.
+All hooks are **strictly fail-open** (sub-second timeout, always exit `0`), so if you turn off the daemon, your editor never slows down or breaks. Board labels and Live Activity Feed events automatically tag each agent by source (`CC:`, `AGY:`, `CDX:`) so you can tell who's who at a glance.
 
 - **Try the CLI right away** (wraps any build or test command with `coding` → `done` or `error` while preserving its exact exit code):
   ```bash
   ./hooks/swarm-face status
   ./hooks/swarm-face run Build -- npm --prefix companion test
   ```
-- **Claude Code:** Copy the `"hooks"` block from [`hooks/claude-settings.example.json`](./hooks/claude-settings.example.json) into `~/.claude/settings.json` (replacing `/path/to/32Swarm` with your actual clone path). Multiple concurrent Claude sessions automatically claim physical boards `#1–#4` and spill over into Virtual Faces!
-- **Antigravity:** Point `~/.gemini/config/hooks.json` at `hooks/agy-hook.sh` for `SessionStart`, `PreInvocation`, `PostToolUse` (`matcher: "*"`), and `Stop` (never `PreToolUse`). It always returns `{}` and exits `0`. See [`hooks/README.md`](./hooks/README.md) for details.
+- **Claude Code (`CC:`):** Copy the `"hooks"` block from [`hooks/claude-settings.example.json`](./hooks/claude-settings.example.json) into `~/.claude/settings.json` (replacing `/path/to/32Swarm` with your actual clone path). Multiple concurrent sessions automatically claim physical boards `#1–#4` and spill over into Virtual Faces!
+- **Antigravity (`AGY:`):** Point `~/.gemini/config/hooks.json` at `hooks/agy-hook.sh` for `SessionStart`, `PreInvocation`, `PostToolUse` (`matcher: "*"`), and `Stop` (never `PreToolUse`). It always returns `{}` and exits `0`.
+- **OpenAI Codex CLI & Codex Desktop (`CDX:`):** Merge [`hooks/codex-hooks.example.json`](./hooks/codex-hooks.example.json) into `~/.codex/hooks.json` (replacing `/path/to/32Swarm` with your actual clone path), then do the quick one-time trust approval via `/hooks` in Codex CLI or **Settings → Hooks** in Codex Desktop. Uses explicit `/usr/bin/curl` so it works reliably inside Codex Desktop too.
 - **Instant Kill Switch:** Want total silence during a screen share without editing any JSON?
   ```bash
-  ./hooks/swarm-face hooks off     # Zero-latency no-op for both Claude & Antigravity
+  ./hooks/swarm-face hooks off     # Zero-latency no-op for Claude, Antigravity & Codex
   ./hooks/swarm-face hooks status
   ./hooks/swarm-face hooks on
   ```

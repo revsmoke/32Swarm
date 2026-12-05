@@ -1,0 +1,95 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -x '/path/to/32Swarm/hooks/codex-hook.sh' ] || '/path/to/32Swarm/hooks/codex-hook.sh'",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -x '/path/to/32Swarm/hooks/codex-hook.sh' ] || '/path/to/32Swarm/hooks/codex-hook.sh'",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -x '/path/to/32Swarm/hooks/codex-hook.sh' ] || '/path/to/32Swarm/hooks/codex-hook.sh'",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -x '/path/to/32Swarm/hooks/codex-hook.sh' ] || '/path/to/32Swarm/hooks/codex-hook.sh'",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -x '/path/to/32Swarm/hooks/codex-hook.sh' ] || '/path/to/32Swarm/hooks/codex-hook.sh'",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -x '/path/to/32Swarm/hooks/codex-hook.sh' ] || '/path/to/32Swarm/hooks/codex-hook.sh'",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -x '/path/to/32Swarm/hooks/codex-hook.sh' ] || '/path/to/32Swarm/hooks/codex-hook.sh'",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -x '/path/to/32Swarm/hooks/codex-hook.sh' ] || '/path/to/32Swarm/hooks/codex-hook.sh'",
+            "timeout": 2
+          }
+        ]
+      }
+    ]
+  }
+}
