@@ -163,10 +163,15 @@
 
         <form id="net-form" class="net-form" autocomplete="off">
           <div class="net-form-grid">
-            <label class="net-field">
-              <span class="group-label">Wi-Fi SSID</span>
-              <input id="net-ssid" class="meta-input" name="ssid" maxlength="64" placeholder="Network SSID" />
-            </label>
+            <div class="net-field net-field-ssid">
+              <label class="group-label" for="net-ssid-select">Wi-Fi SSID (2.4 GHz for ESP32)</label>
+              <div class="ssid-row">
+                <select id="net-ssid-select" class="meta-input" name="ssidSelect" aria-label="Wi-Fi SSID"></select>
+                <button id="net-scan-wifi" type="button" class="btn btn-sm">Scan 2.4 GHz</button>
+              </div>
+              <input id="net-ssid-custom" class="meta-input" name="ssidCustom" maxlength="64" placeholder="Enter custom 2.4 GHz SSID" hidden />
+              <div id="net-wifi-compat" class="wifi-compat" role="status" aria-live="polite" hidden></div>
+            </div>
             <label class="net-field">
               <span class="group-label">Wi-Fi Password</span>
               <input id="net-pass" class="meta-input" name="pass" type="password" maxlength="64" placeholder="Wi-Fi password" />

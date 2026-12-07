@@ -113,6 +113,22 @@ export class MockSwarmTransport implements Transport {
         board.sleeping = cmd.mood === "sleep";
       }
       this.emitAllBoards();
+      return;
+    }
+
+    if (cmd.type === "wifi_scan") {
+      setTimeout(() => {
+        this.emit({ type: "wifi_ap", ssid: "Home-2.4G", rssi: -52, ch: 6, auth: "WPA2_PSK" });
+        this.emit({
+          type: "wifi_ap",
+          ssid: "Corp-Secure",
+          rssi: -64,
+          ch: 11,
+          auth: "WPA2_ENTERPRISE",
+        });
+        this.emit({ type: "wifi_ap", ssid: "Guest-Open", rssi: -78, ch: 1, auth: "OPEN" });
+        this.emit({ type: "wifi_scan_done", count: 3 });
+      }, 15);
     }
   }
 

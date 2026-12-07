@@ -14,6 +14,12 @@ import {
   serializeDaemonCommand,
   type DaemonCommand,
 } from "./protocol.js";
+import {
+  inspectMacWifi,
+  mergeWifiCandidates,
+  type Esp32WifiAp,
+  type WifiSummaryPayload,
+} from "./wifiInspector.js";
 
 export type { SerialPortInfoLike };
 
@@ -109,6 +115,11 @@ export class NetworkAdminService {
   private readonly openTempPort: (path: string) => TempSerialPortLike;
   private readonly execCmd: (cmd: string, args: string[], timeoutMs: number) => Promise<string>;
   private config: StoredNetworkConfig;
+  private readonly espWifiAps = new Map<string, Esp32WifiAp>();
+  private lastWifiScanMs = 0;
+  private scanWaiters: Array<() => void> = [];
+  private macWifiCache: Awaited<ReturnType<typeof inspectMacWifi>> | null = null;
+  private macWifiCachedAtMs = 0;
 
   constructor(options: NetworkAdminOptions = {}) {
     this.configPath =
@@ -226,6 +237,62 @@ export class NetworkAdminService {
       url: this.config.url,
       token: this.getActiveAuthToken(),
     };
+  }
+
+  recordWifiAp(ap: Esp32WifiAp): void {
+    const ssid = ap.ssid.trim();
+    if (!ssid) return;
+    const prev = this.espWifiAps.get(ssid);
+    if (!prev || ap.rssi > prev.rssi) {
+      this.espWifiAps.set(ssid, { ...ap, ssid });
+    }
+  }
+
+  finishWifiScan(): void {
+    this.lastWifiScanMs = Date.now();
+    const waiters = this.scanWaiters.splice(0, this.scanWaiters.length);
+    for (const resolve of waiters) resolve();
+  }
+
+  async scanEsp32Wifi(
+    sendCommand: (cmd: DaemonCommand) => void,
+    connected: boolean,
+    timeoutMs = 4500,
+  ): Promise<WifiSummaryPayload> {
+    if (connected) {
+      this.espWifiAps.clear();
+      await new Promise<void>((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          this.scanWaiters = this.scanWaiters.filter((w) => w !== finish);
+          resolve();
+        };
+        const timer = setTimeout(() => {
+          this.lastWifiScanMs = Date.now();
+          finish();
+        }, timeoutMs);
+        this.scanWaiters.push(finish);
+        sendCommand({ type: "wifi_scan" });
+      });
+    }
+    return this.getWifiSummary();
+  }
+
+  async getWifiSummary(forceRefreshMac = false): Promise<WifiSummaryPayload> {
+    const now = Date.now();
+    if (forceRefreshMac || !this.macWifiCache || now - this.macWifiCachedAtMs > 15_000) {
+      this.macWifiCache = await inspectMacWifi(this.execCmd);
+      this.macWifiCachedAtMs = Date.now();
+    }
+    return mergeWifiCandidates(
+      this.macWifiCache,
+      Array.from(this.espWifiAps.values()),
+      this.config.ssid,
+      this.lastWifiScanMs,
+    );
   }
 
   detectLanIps(): string[] {

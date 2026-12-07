@@ -247,6 +247,27 @@ void test_super_identify_command_and_lora_packet(void) {
     TEST_ASSERT_FALSE(validateLoraPacket(pkt));
 }
 
+void test_wifi_scan_command_and_json_formatters(void) {
+    SuperDaemonCommand cmd;
+    TEST_ASSERT_TRUE(parseSuperDaemonCommand("{\"type\":\"wifi_scan\"}", cmd));
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(SuperDaemonCmdType::WifiScan), static_cast<int>(cmd.type));
+
+    char buf[192];
+    formatWifiApJson(buf, sizeof(buf), "Home-2.4G", -54, 6, "WPA2_PSK");
+    TEST_ASSERT_EQUAL_STRING(
+        "{\"type\":\"wifi_ap\",\"ssid\":\"Home-2.4G\",\"rssi\":-54,\"ch\":6,\"auth\":\"WPA2_PSK\"}",
+        buf);
+
+    // JSON-escape quotes, backslashes, and strip/ignore control chars < 0x20
+    formatWifiApJson(buf, sizeof(buf), "Bob\"s\\WiFi\x07\n", -68, 11, "OPEN");
+    TEST_ASSERT_EQUAL_STRING(
+        "{\"type\":\"wifi_ap\",\"ssid\":\"Bob\\\"s\\\\WiFi\",\"rssi\":-68,\"ch\":11,\"auth\":\"OPEN\"}",
+        buf);
+
+    formatWifiScanDoneJson(buf, sizeof(buf), 10);
+    TEST_ASSERT_EQUAL_STRING("{\"type\":\"wifi_scan_done\",\"count\":10}", buf);
+}
+
 int main(int argc, char** argv) {
     (void)argc;
     (void)argv;
@@ -257,6 +278,7 @@ int main(int argc, char** argv) {
     RUN_TEST(test_parse_super_daemon_commands);
     RUN_TEST(test_format_super_seen_and_remote_action_json);
     RUN_TEST(test_super_identify_command_and_lora_packet);
+    RUN_TEST(test_wifi_scan_command_and_json_formatters);
 
     RUN_TEST(test_session_table_upsert_eviction_and_remove);
     RUN_TEST(test_session_table_auto_select_and_ui_navigation);

@@ -104,6 +104,14 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
   );
 
   const unsubTransport = transport.onMessage((msg) => {
+    if (msg.type === "wifi_ap") {
+      networkAdmin.recordWifiAp(msg);
+      return;
+    }
+    if (msg.type === "wifi_scan_done") {
+      networkAdmin.finishWifiScan();
+      return;
+    }
     if (msg.type === "super_seen" && msg.role === "super_conductor") {
       networkAdmin.rememberPreferredConductorMac(msg.mac);
     }

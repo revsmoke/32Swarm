@@ -151,7 +151,8 @@ export type DaemonCommand =
     }
   | { type: "session_remove"; sid: string }
   | { type: "super_identify"; mac: string }
-  | { type: "wifi_config"; ssid: string; pass: string; url: string; token: string };
+  | { type: "wifi_config"; ssid: string; pass: string; url: string; token: string }
+  | { type: "wifi_scan" };
 
 export type ConductorMessage =
   | {
@@ -191,6 +192,17 @@ export type ConductorMessage =
       action: RemoteActionType;
       rssi: number;
       snr: number;
+    }
+  | {
+      type: "wifi_ap";
+      ssid: string;
+      rssi: number;
+      ch: number;
+      auth: string;
+    }
+  | {
+      type: "wifi_scan_done";
+      count: number;
     };
 
 const MAC_REGEX = /^[0-9A-F]{2}(:[0-9A-F]{2}){5}$/;
@@ -278,6 +290,8 @@ export function serializeDaemonCommand(command: DaemonCommand): string {
         url: sanitizeAscii(command.url, 128),
         token: sanitizeAscii(command.token, 128),
       })}\n`;
+    case "wifi_scan":
+      return `${JSON.stringify({ type: "wifi_scan" })}\n`;
   }
 }
 
@@ -345,6 +359,28 @@ export function parseConductorObject(raw: unknown): ConductorMessage | null {
       rssi: Math.round(num(obj.rssi)),
       snr: Math.round(num(obj.snr) * 10) / 10,
     };
+  }
+
+  if (obj.type === "wifi_ap") {
+    const ssid = typeof obj.ssid === "string" ? obj.ssid.trim().slice(0, 64) : "";
+    if (!ssid) return null;
+    const num = (v: unknown, def = 0) => (typeof v === "number" && Number.isFinite(v) ? v : def);
+    const auth = typeof obj.auth === "string" ? sanitizeAscii(obj.auth.trim(), 32) : "UNKNOWN";
+    return {
+      type: "wifi_ap",
+      ssid,
+      rssi: Math.round(num(obj.rssi, -100)),
+      ch: Math.max(0, Math.min(200, Math.floor(num(obj.ch, 0)))),
+      auth: auth || "UNKNOWN",
+    };
+  }
+
+  if (obj.type === "wifi_scan_done") {
+    const count =
+      typeof obj.count === "number" && Number.isFinite(obj.count)
+        ? Math.max(0, Math.floor(obj.count))
+        : 0;
+    return { type: "wifi_scan_done", count };
   }
 
   return null;

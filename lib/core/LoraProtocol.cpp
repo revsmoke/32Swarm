@@ -186,6 +186,7 @@ bool parseSuperDaemonCommand(const char* line, SuperDaemonCommand& outCmd) {
             else if (std::strcmp(valBuf, "session_remove") == 0) outCmd.type = SuperDaemonCmdType::SessionRemove;
             else if (std::strcmp(valBuf, "wifi_config") == 0)    outCmd.type = SuperDaemonCmdType::WifiConfig;
             else if (std::strcmp(valBuf, "super_identify") == 0) outCmd.type = SuperDaemonCmdType::SuperIdentify;
+            else if (std::strcmp(valBuf, "wifi_scan") == 0)      outCmd.type = SuperDaemonCmdType::WifiScan;
             else                                                 outCmd.type = SuperDaemonCmdType::Invalid;
         } else if (std::strcmp(key, "mac") == 0) {
             if (!parseJsonStr(p, valBuf, sizeof(valBuf))) return false;
@@ -238,6 +239,7 @@ bool parseSuperDaemonCommand(const char* line, SuperDaemonCommand& outCmd) {
         case SuperDaemonCmdType::SessionRemove: return outCmd.hasSid;
         case SuperDaemonCmdType::WifiConfig:    return outCmd.hasSsid || outCmd.hasUrl;
         case SuperDaemonCmdType::SuperIdentify: return outCmd.hasMac;
+        case SuperDaemonCmdType::WifiScan:      return true;
         case SuperDaemonCmdType::Invalid:
         default:                                return false;
     }
@@ -276,6 +278,39 @@ size_t formatRemoteActionJson(char* out, size_t outSize,
         "\"action\":\"%s\",\"rssi\":%d,\"snr\":%.1f}",
         macStr, sid ? sid : "", actionToString(action),
         rssi, static_cast<double>(snr));
+    return (n > 0) ? static_cast<size_t>(n) : 0;
+}
+
+size_t formatWifiApJson(char* out, size_t outSize,
+                        const char* ssid, int rssi, int channel, const char* authStr) {
+    if (!out || outSize == 0) return 0;
+    char esc[72];
+    size_t ei = 0;
+    if (ssid) {
+        for (const unsigned char* s = reinterpret_cast<const unsigned char*>(ssid); *s != '\0'; ++s) {
+            if (*s < 0x20u) continue;
+            if (*s == '"' || *s == '\\') {
+                if (ei + 2 >= sizeof(esc)) break;
+                esc[ei++] = '\\';
+                esc[ei++] = static_cast<char>(*s);
+            } else {
+                if (ei + 1 >= sizeof(esc)) break;
+                esc[ei++] = static_cast<char>(*s);
+            }
+        }
+    }
+    esc[ei] = '\0';
+    const int n = std::snprintf(
+        out, outSize,
+        "{\"type\":\"wifi_ap\",\"ssid\":\"%s\",\"rssi\":%d,\"ch\":%d,\"auth\":\"%s\"}",
+        esc, rssi, channel, authStr ? authStr : "UNKNOWN");
+    return (n > 0) ? static_cast<size_t>(n) : 0;
+}
+
+size_t formatWifiScanDoneJson(char* out, size_t outSize, uint16_t count) {
+    if (!out || outSize == 0) return 0;
+    const int n = std::snprintf(out, outSize, "{\"type\":\"wifi_scan_done\",\"count\":%u}",
+                                static_cast<unsigned>(count));
     return (n > 0) ? static_cast<size_t>(n) : 0;
 }
 

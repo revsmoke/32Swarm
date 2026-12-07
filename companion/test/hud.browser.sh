@@ -234,23 +234,58 @@ echo "$LORA_FEED"
 echo "$LORA_FEED" | grep -q 'LORA ACK'
 echo "$LORA_FEED" | grep -q 'CC:repo-5'
 
-echo "[hud-e2e] Verifying Wi-Fi & Tailscale Admin panel, Save & Push to USB Boards..."
+echo "[hud-e2e] Verifying Wi-Fi & Tailscale Admin panel, 2.4 GHz scan, compatibility banner, & Push to USB Boards..."
 NET_INIT=$(playwright-cli -s="$SESSION" eval "() => ({
   panelVisible: Boolean(document.getElementById('network-panel')),
+  ssidSelectVisible: Boolean(document.getElementById('net-ssid-select')),
   usbCheckboxes: document.querySelectorAll('#net-usb-list input[type=\"checkbox\"]').length
 })")
 echo "$NET_INIT"
 echo "$NET_INIT" | grep -q '"panelVisible": true'
+echo "$NET_INIT" | grep -q '"ssidSelectVisible": true'
 echo "$NET_INIT" | grep -q '"usbCheckboxes": 2'
 
 playwright-cli -s="$SESSION" eval "() => {
-  document.getElementById('net-ssid').value = 'StudioTest';
+  document.getElementById('net-scan-wifi').click();
+}" >/dev/null
+sleep 0.6
+SCAN_STATE=$(playwright-cli -s="$SESSION" eval "() => ({
+  options: Array.from(document.querySelectorAll('#net-ssid-select option')).map(o => o.value)
+})")
+echo "$SCAN_STATE"
+echo "$SCAN_STATE" | grep -q '"Home-2.4G"'
+echo "$SCAN_STATE" | grep -q '"Corp-Secure"'
+echo "$SCAN_STATE" | grep -q '"Guest-Open"'
+
+playwright-cli -s="$SESSION" eval "() => {
+  const sel = document.getElementById('net-ssid-select');
+  sel.value = 'Corp-Secure';
+  sel.dispatchEvent(new Event('change', { bubbles: true }));
+}" >/dev/null
+sleep 0.25
+INCOMPAT_CHECK=$(playwright-cli -s="$SESSION" eval "() => ({
+  isIncompatible: document.getElementById('net-wifi-compat')?.classList.contains('incompatible'),
+  text: document.getElementById('net-wifi-compat')?.textContent?.trim(),
+  hasSwitchBtn: Boolean(document.querySelector('[data-action=\"switch-wifi-rec\"]'))
+})")
+echo "$INCOMPAT_CHECK"
+echo "$INCOMPAT_CHECK" | grep -q '"isIncompatible": true'
+echo "$INCOMPAT_CHECK" | grep -q '"hasSwitchBtn": true'
+
+playwright-cli -s="$SESSION" eval "() => {
+  document.querySelector('[data-action=\"switch-wifi-rec\"]').click();
   document.getElementById('net-url').value = 'http://127.0.0.1:4249';
   document.getElementById('net-push-btn').click();
 }" >/dev/null
 sleep 0.45
-NET_FEEDBACK=$(playwright-cli -s="$SESSION" eval "() => document.getElementById('net-feedback')?.textContent?.trim()")
+NET_FEEDBACK=$(playwright-cli -s="$SESSION" eval "() => ({
+  selectedSsid: document.getElementById('net-ssid-select')?.value,
+  isOk: document.getElementById('net-wifi-compat')?.classList.contains('ok'),
+  feedback: document.getElementById('net-feedback')?.textContent?.trim()
+})")
 echo "$NET_FEEDBACK"
+echo "$NET_FEEDBACK" | grep -q '"selectedSsid": "Home-2.4G"'
+echo "$NET_FEEDBACK" | grep -q '"isOk": true'
 echo "$NET_FEEDBACK" | grep -q '11301 ✓'
 echo "$NET_FEEDBACK" | grep -q '11401 ✓'
 

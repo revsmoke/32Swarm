@@ -63,9 +63,10 @@ export async function handleNetworkRoute(
   const isMock = transportStatus.mode === "mock";
 
   if (method === "GET" && pathname === "/api/network/status") {
-    const [tailscale, usbBoards] = await Promise.all([
+    const [tailscale, usbBoards, wifi] = await Promise.all([
       ctx.networkAdmin.detectTailscale(),
       ctx.networkAdmin.detectUsbBoards(transportStatus.port, isMock),
+      ctx.networkAdmin.getWifiSummary(),
     ]);
     sendJson(req, res, 200, {
       config: ctx.networkAdmin.toPublicConfig(),
@@ -74,7 +75,24 @@ export async function handleNetworkRoute(
       allowLan: ctx.allowLan,
       tailscale,
       usbBoards,
+      wifi,
     });
+    return true;
+  }
+
+  if (method === "POST" && pathname === "/api/network/scan") {
+    if (!isJsonContentType(req)) {
+      sendJson(req, res, 415, { error: "Content-Type must be application/json" });
+      return true;
+    }
+    const wifi = await ctx.networkAdmin.scanEsp32Wifi(
+      (cmd) => ctx.transport.send(cmd),
+      transportStatus.connected,
+    );
+    ctx.logger?.(
+      `[swarm-faces] [network] 2.4GHz Wi-Fi scan finished (${wifi.espScanCount} AP(s) heard by ESP32)`,
+    );
+    sendJson(req, res, 200, { ok: true, wifi });
     return true;
   }
 

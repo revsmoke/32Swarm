@@ -53,7 +53,8 @@ enum class SuperDaemonCmdType : uint8_t {
     SessionSync,
     SessionRemove,
     WifiConfig,
-    SuperIdentify
+    SuperIdentify,
+    WifiScan
 };
 
 struct SuperDaemonCommand {
@@ -102,5 +103,10 @@ size_t formatSuperSeenJson(char* out, size_t outSize,
 size_t formatRemoteActionJson(char* out, size_t outSize,
                               const uint8_t mac[6], const char* sid,
                               RemoteAction action, int rssi, float snr);
+
+size_t formatWifiApJson(char* out, size_t outSize,
+                        const char* ssid, int rssi, int channel, const char* authStr);
+
+size_t formatWifiScanDoneJson(char* out, size_t outSize, uint16_t count);
 
 } // namespace core

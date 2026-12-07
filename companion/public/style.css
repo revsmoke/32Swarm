@@ -272,6 +272,17 @@ body {
 .net-form { display: flex; flex-direction: column; gap: 12px; }
 .net-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }
 .net-field { display: flex; flex-direction: column; gap: 5px; }
+.net-field-ssid { grid-column: 1 / -1; }
+.ssid-row { display: flex; gap: 8px; align-items: center; }
+.ssid-row select { flex: 1; min-width: 0; }
+.wifi-compat { display: flex; flex-direction: column; gap: 6px; padding: 9px 12px; border-radius: 8px; background: var(--bezel); border: 1px solid var(--border); border-left: 3px solid var(--border-strong); font-family: var(--font-mono); font-size: 11px; line-height: 1.45; }
+.wifi-compat[hidden] { display: none; }
+.wifi-compat.ok { border-left-color: #22c55e; border-color: rgba(34, 197, 94, 0.35); color: #bbf7d0; }
+.wifi-compat.warn { border-left-color: #f59e0b; border-color: rgba(245, 158, 11, 0.42); color: #fde68a; }
+.wifi-compat.incompatible { border-left-color: #fb7185; border-color: rgba(251, 113, 133, 0.48); color: #fecaca; }
+.wifi-compat-head { font-weight: 700; letter-spacing: 0.02em; }
+.wifi-compat-list { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 3px; }
+.wifi-compat-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
 .net-token-row { display: flex; gap: 6px; }
 .net-token-row .meta-input { flex: 1; }
 .net-usb-wrap { display: flex; flex-direction: column; gap: 6px; }

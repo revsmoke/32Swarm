@@ -13,6 +13,7 @@
 #include "SwarmNodeState.h"
 #include "SwarmProtocol.h"
 #include "WifiBridge.h"
+#include "WifiScanHelper.h"
 
 namespace {
 
@@ -89,6 +90,8 @@ void handleSuperCommand(const core::SuperDaemonCommand& scmd, uint32_t nowMs) {
         gWifi.saveConfig(scmd.hasSsid ? scmd.ssid : nullptr, scmd.hasPass ? scmd.pass : nullptr,
                          scmd.hasUrl ? scmd.url : nullptr, scmd.hasToken ? scmd.token : nullptr);
         Serial.println("# Wi-Fi config saved to NVS");
+    } else if (scmd.type == core::SuperDaemonCmdType::WifiScan) {
+        s3wifi::runWifiScanAndEmit(heltec::SWARM_WIFI_CHANNEL);
     }
 }
 
