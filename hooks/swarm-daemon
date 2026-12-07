@@ -98,7 +98,7 @@ render_plist() {
   node_bin="$(detect_node)"
   local node_dir
   node_dir="$(dirname "$node_bin")"
-  local path_env="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+  local path_env="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
   case ":$path_env:" in
     *":$node_dir:"*) ;;
     *) path_env="${node_dir}:${path_env}" ;;
