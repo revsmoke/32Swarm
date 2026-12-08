@@ -44,6 +44,7 @@ public:
     void triggerMicroMessage(const char* title, const char* text, uint32_t durationMs, uint32_t nowMs);
     void dismissMicroMessage();
     uint32_t swarmTick() const { return swarmTick_; }
+    void setSwarmTick(uint32_t tick) { swarmTick_ = tick; }
     int8_t lastConductorRssi() const { return lastConductorRssi_; }
 
     uint8_t statusFlags(bool acked = false) const;

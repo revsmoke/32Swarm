@@ -83,6 +83,41 @@ bool EspNowTransport::begin(uint8_t wifiChannel, uint8_t outSelfMac[6]) {
     return true;
 }
 
+bool EspNowTransport::restoreChannel(uint8_t wifiChannel) {
+    WiFi.setSleep(false);
+    WiFi.setTxPower(WIFI_POWER_15dBm);
+    esp_wifi_set_promiscuous(true);
+    esp_wifi_set_channel(wifiChannel, WIFI_SECOND_CHAN_NONE);
+    esp_wifi_set_promiscuous(false);
+
+    esp_now_peer_info_t peer{};
+    std::memcpy(peer.peer_addr, core::BROADCAST_MAC, 6);
+    peer.channel = wifiChannel;
+    peer.encrypt = false;
+
+    if (ready_ && esp_now_is_peer_exist(core::BROADCAST_MAC)) {
+        if (esp_now_mod_peer(&peer) == ESP_OK) {
+            return true;
+        }
+    }
+
+    esp_err_t addErr = esp_now_add_peer(&peer);
+    if (addErr == ESP_ERR_ESPNOW_NOT_INIT) {
+        if (esp_now_init() != ESP_OK) {
+            ready_ = false;
+            return false;
+        }
+        esp_now_register_recv_cb(onEspNowRecv);
+        addErr = esp_now_add_peer(&peer);
+    }
+    if (addErr != ESP_OK && addErr != ESP_ERR_ESPNOW_EXIST) {
+        ready_ = false;
+        return false;
+    }
+    ready_ = true;
+    return true;
+}
+
 bool EspNowTransport::broadcastPacket(const core::SwarmPacket& pkt) {
     if (!ready_) {
         return false;

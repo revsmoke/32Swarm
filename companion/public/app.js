@@ -126,6 +126,7 @@ function createBoardCard(board) {
       <div class="card-id">
         <span class="slot-badge" data-field="slot"></span>
         <span class="role-badge" data-field="role"></span>
+        <span class="wifi-badge" data-field="transport" hidden></span>
         <span class="session-badge" data-field="session" hidden></span>
       </div>
       <div class="card-telemetry">
@@ -205,6 +206,7 @@ function createBoardCard(board) {
     led: article.querySelector('[data-field="led"]'),
     slot: article.querySelector('[data-field="slot"]'),
     role: article.querySelector('[data-field="role"]'),
+    transport: article.querySelector('[data-field="transport"]'),
     session: article.querySelector('[data-field="session"]'),
     mac: article.querySelector('[data-field="mac"]'),
     rssi: article.querySelector('[data-field="rssi"]'),
@@ -278,6 +280,10 @@ function syncBoardCards() {
     node.slot.textContent = `#${board.slot}`;
     node.role.textContent = board.role.toUpperCase();
     node.role.classList.toggle("conductor", board.role === "conductor");
+    const isWifi = board.transport === "wifi";
+    node.transport.hidden = !isWifi;
+    node.transport.textContent = isWifi ? "WI-FI" : "";
+    node.transport.title = isWifi ? "Connected over Wi-Fi / Tailscale fallback" : "";
     if (board.sessionId) {
       node.session.hidden = false;
       node.session.textContent = `SES ${board.sessionId.slice(-6)}`;

@@ -52,6 +52,8 @@ Think of it like a small classroom where one student sits near the front and pas
       | 0.42" ESP32-C3 OLED |  | Heltec V4.3 Pocket Satellite |
       | Desk Faces (#1..#4) |  | 128x64 Command Deck + PRG btn|
       +---------------------+  +------------------------------+
+        ^-- Also reaches Companion directly over Wi-Fi / Tailscale
+            automatically whenever out of 2.4 GHz ESP-NOW range!
 ```
 
 ---
@@ -134,14 +136,15 @@ All hooks are **strictly fail-open** (sub-second timeout, always exit `0`), so i
   ```
 
 ### Step 6: Wi-Fi & Tailscale (Zero Hardcoded Credentials)
-Want your Pocket Heltec V4.3 to stay synced from a coffee shop or across the house?
+Want your **Heltec V4.3 Super-Nodes** *or* your **`0.42"` ESP32-C3 Desk Faces** to stay synced from a coffee shop, office, or another room?
 1. Open the **Wi-Fi & Tailscale Admin** panel right inside the Web HUD (`http://127.0.0.1:4242`).
 2. It auto-detects your Mac's LAN IP, Tailscale Funnel URL, and connected USB Espressif boards.
 3. **Smart Wi-Fi SSID Dropdown:** Pick a network from the dropdown — it combines your Mac's current & preferred Wi-Fi list with a live **Scan 2.4 GHz** straight from your connected ESP32/Heltec radio (defaulting to your Mac's current Wi-Fi if none is saved yet, plus a `Custom SSID…` option for hidden networks).
 4. **ESP32 Compatibility Checker:** Before you flash a single byte, the HUD warns you if a network won't play nice with ESP32 Wi-Fi — **5 GHz / 6 GHz-only or MLO**, **802.1X Enterprise**, **WPA3-only**, **open / captive portals**, **Channels 12–14**, **non-ASCII characters** (like curly apostrophes), **weak RSSI**, or an SSID not heard by the board's 2.4 GHz scan — and offers a one-click button to switch to the strongest verified 2.4 GHz alternative nearby.
-5. Enter your Wi-Fi password, companion URL, and Bearer token — credentials stay safely outside the git repo (`~/.config/swarm-faces/network.json`, `0600` permissions) and push straight to your Heltec board's flash NVS over USB with one click.
+5. Enter your Wi-Fi password, companion URL, and Bearer token — credentials stay safely outside the git repo (`~/.config/swarm-faces/network.json`, `0600` permissions) and push straight over USB into NVS flash on **both Heltec V4.3 Super-Nodes and `0.42"` ESP32-C3 Desk Faces** with one click.
+6. **Automatic C3 Wi-Fi Fallback & Self-Heal:** Any provisioned `0.42"` ESP32-C3 Desk Face stays on ~2 ms ESP-NOW while near your Conductor, and automatically switches to 2.4 GHz Wi-Fi / Tailscale HTTPS (`GET /api/remote/board`, lighting up a crisp teal **`WI-FI`** badge in the HUD, with `BOOT` clicks/ACKs pushed to `POST /api/remote/event`) whenever it's out of ESP-NOW range — and self-heals right back to ESP-NOW Channel 1 if Wi-Fi drops or you bring it back to your desk/USB.
 
-For full LAN (`ALLOW_LAN=1`) and `tailscale funnel 4242` instructions, read [`TAILSCALE_WIFI.md`](./TAILSCALE_WIFI.md).
+For full LAN (`ALLOW_LAN=1`), `tailscale funnel 4242`, and the C3 fallback wire contract, read [`TAILSCALE_WIFI.md`](./TAILSCALE_WIFI.md).
 
 ---
 

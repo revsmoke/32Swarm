@@ -17,6 +17,7 @@ export const REMOTE_ACTIONS = ["ack", "ping", "promote", "sleep"] as const;
 export type RemoteActionType = (typeof REMOTE_ACTIONS)[number];
 
 export type BoardRole = "conductor" | "satellite";
+export type BoardTransport = "espnow" | "wifi" | "usb";
 export type SuperNodeRole = "super_conductor" | "super_satellite";
 
 export const MAX_LABEL_LEN = 15;
@@ -24,6 +25,7 @@ export const MAX_SUBTEXT_LEN = 19;
 export const MAX_WIRE_SID_LEN = 12;
 
 export interface MicroMessageState {
+  seq?: number;
   title: string;
   text: string;
   mood?: SwarmMood;
@@ -33,6 +35,7 @@ export interface MicroMessageState {
 export interface BoardRecord {
   mac: string;
   role: BoardRole;
+  transport?: BoardTransport;
   slot: number;
   mood: SwarmMood;
   label: string;
@@ -43,6 +46,7 @@ export interface BoardRecord {
   uptime: number;
   lastSeenMs: number;
   online: boolean;
+  identifySeq?: number;
   identifyUntilMs?: number;
   sessionId?: string;
   microMessage?: MicroMessageState;
@@ -197,6 +201,7 @@ export type ConductorMessage =
       sleeping: boolean;
       rssi: number;
       uptime: number;
+      transport?: BoardTransport;
     }
   | {
       type: "button";
@@ -362,14 +367,14 @@ export function parseConductorObject(raw: unknown): ConductorMessage | null {
     };
   }
 
-  if (obj.type === "button") {
+  if (obj.type === "button" || obj.type === "button_event") {
     const mac = normalizeMac(obj.mac);
     if (!mac || !isSwarmGesture(obj.gesture)) return null;
     return {
       type: "button",
       mac,
       gesture: obj.gesture,
-      showingLabel: Boolean(obj.showingLabel),
+      showingLabel: Boolean(obj.showingLabel ?? obj.showLabel),
       sleeping: Boolean(obj.sleeping),
       acked: Boolean(obj.acked),
     };

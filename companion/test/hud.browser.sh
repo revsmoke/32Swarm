@@ -333,6 +333,25 @@ echo "$MCP_CHECK" | grep -q '/mcp'
 echo "$MCP_CHECK" | grep -q 'CONNECTED (11 tools)'
 echo "$MCP_CHECK" | grep -q '"toolCount": 11'
 
+echo "[hud-e2e] Verifying Phase 19 remote Wi-Fi C3 card & teal WI-FI badge..."
+curl -sf "${BASE_URL}/api/remote/board?mac=AA:BB:CC:DD:EE:19&slot=5&mood=coding&rssi=-55&uptime=9000" >/dev/null
+sleep 0.35
+WIFI_C3_CHECK=$(playwright-cli -s="$SESSION" eval "() => {
+  const card = document.querySelector('.board-card[data-mac=\"AA:BB:CC:DD:EE:19\"]');
+  const badge = card?.querySelector('.wifi-badge');
+  return {
+    cardFound: Boolean(card),
+    wifiVisible: Boolean(badge && !badge.hidden),
+    wifiText: badge?.textContent?.trim(),
+    netNote: document.querySelector('.net-security-note')?.textContent?.trim()
+  };
+}")
+echo "$WIFI_C3_CHECK"
+echo "$WIFI_C3_CHECK" | grep -q '"cardFound": true'
+echo "$WIFI_C3_CHECK" | grep -q '"wifiVisible": true'
+echo "$WIFI_C3_CHECK" | grep -q '"wifiText": "WI-FI"'
+echo "$WIFI_C3_CHECK" | grep -q 'ESP32-C3 Desk Faces'
+
 echo "[hud-e2e] Checking browser console for errors..."
 CONSOLE_OUT=$(playwright-cli -s="$SESSION" console error)
 echo "$CONSOLE_OUT"

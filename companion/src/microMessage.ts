@@ -34,6 +34,7 @@ export interface MicroMessageContext {
   readonly boards: Map<string, BoardRecord>;
   readonly superNodes: Map<string, SuperNodeRecord>;
   now(): number;
+  nextSeq?: () => number;
   recordEvent(ev: ActivityEventInput): MessageEventRecord;
   emitBoards(): void;
 }
@@ -59,6 +60,7 @@ export function applyMicroMessage(
   const expiresAtMs = ctx.now() + durationMs;
 
   const msgState: MicroMessageState = {
+    ...(ctx.nextSeq ? { seq: ctx.nextSeq() } : {}),
     title: cleanTitle,
     text: cleanText,
     ...(input.mood ? { mood: input.mood } : {}),

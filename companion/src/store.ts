@@ -1,4 +1,5 @@
 import { applyMicroMessage, type MicroMessageResult, type SendMicroMessageInput } from "./microMessage.js";
+import { applyBoardSeen, type BoardSeenInput } from "./remoteBoardSync.js";
 import {
   MAX_LABEL_LEN, MAX_SUBTEXT_LEN, normalizeMac, sanitizeAscii,
   type ActivityEvent, type ActivityEventInput, type AgentSessionRecord, type BoardRecord,
@@ -43,9 +44,14 @@ export class SwarmStore {
   private readonly listeners = new Set<(ev: StoreChangeEvent) => void>();
   private readonly now: () => number;
   private eventSeq = 0;
+  private microMsgSeq = 0;
 
   constructor(now: () => number = () => Date.now()) {
     this.now = now;
+  }
+
+  nowMs(): number {
+    return this.now();
   }
 
   subscribe(listener: (ev: StoreChangeEvent) => void): () => void {
@@ -119,10 +125,16 @@ export class SwarmStore {
   }
 
   handleMessage(msg: ConductorMessage): void {
-    if (msg.type === "board_seen") this.handleBoardSeen(msg);
+    if (msg.type === "board_seen") this.onBoardSeen(msg);
     else if (msg.type === "button") this.handleButton(msg);
     else if (msg.type === "super_seen") this.onSuperSeen(msg);
     else if (msg.type === "remote_action") this.onRemoteAction(msg);
+  }
+
+  onBoardSeen(msg: BoardSeenInput): BoardRecord {
+    const rec = applyBoardSeen(this.boards, msg, this.now(), (r, s, m) => this.allocateSlot(r, s, m));
+    this.emit({ kind: "boards" });
+    return rec;
   }
 
   onSuperSeen(msg: SuperSeenMsg): SuperNodeRecord {
@@ -158,6 +170,7 @@ export class SwarmStore {
         boards: this.boards,
         superNodes: this.superNodes,
         now: this.now,
+        nextSeq: () => ++this.microMsgSeq,
         recordEvent: (ev) => this.recordActivityEvent(ev) as MessageEventRecord,
         emitBoards: () => this.emit({ kind: "boards" }),
       },
@@ -214,32 +227,6 @@ export class SwarmStore {
     return c;
   }
 
-  private handleBoardSeen(msg: Extract<ConductorMessage, { type: "board_seen" }>): void {
-    const nowMs = this.now();
-    const existing = this.boards.get(msg.mac);
-    if (existing) {
-      if (msg.role === "conductor" && existing.slot !== 1 && !Array.from(this.boards.values()).some((b) => b.slot === 1)) {
-        existing.slot = 1;
-      }
-      Object.assign(existing, {
-        role: msg.role, mood: msg.mood, showingLabel: msg.showingLabel,
-        sleeping: msg.sleeping, rssi: msg.rssi, uptime: msg.uptime,
-        lastSeenMs: nowMs, online: true,
-      });
-      if (existing.microMessage && existing.microMessage.expiresAtMs <= nowMs) {
-        delete existing.microMessage;
-      }
-      this.emit({ kind: "boards" });
-      return;
-    }
-    this.boards.set(msg.mac, {
-      mac: msg.mac, role: msg.role, slot: this.allocateSlot(msg.role, msg.slot, msg.mac),
-      mood: msg.mood, label: "", subtext: "", showingLabel: msg.showingLabel,
-      sleeping: msg.sleeping, rssi: msg.rssi, uptime: msg.uptime, lastSeenMs: nowMs, online: true,
-    });
-    this.emit({ kind: "boards" });
-  }
-
   private handleButton(msg: Extract<ConductorMessage, { type: "button" }>): void {
     const nowMs = this.now();
     let board = this.boards.get(msg.mac);
@@ -254,7 +241,7 @@ export class SwarmStore {
     Object.assign(board, { showingLabel: msg.showingLabel, sleeping: msg.sleeping, lastSeenMs: nowMs, online: true });
 
     let acked = msg.acked;
-    if (msg.gesture === "double" && (board.mood === "needs_input" || board.mood === "error")) {
+    if ((msg.gesture === "double" || msg.acked) && (board.mood === "needs_input" || board.mood === "error")) {
       board.mood = "idle";
       acked = true;
     } else if (msg.gesture === "hold") {
@@ -350,6 +337,7 @@ export class SwarmStore {
     }
     const identify = Boolean(patch.identify);
     if (identify) {
+      board.identifySeq = (board.identifySeq ?? 0) + 1;
       board.identifyUntilMs = this.now() + IDENTIFY_DURATION_MS;
       const superNode = this.superNodes.get(board.mac);
       if (superNode) superNode.identifyUntilMs = this.now() + SUPER_IDENTIFY_MS;

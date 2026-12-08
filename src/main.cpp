@@ -2,14 +2,17 @@
 
 #include "BoardConfig.h"
 #include "ButtonDetector.h"
+#include "C3WifiBridge.h"
 #include "EspNowTransport.h"
 #include "FaceRenderer.h"
+#include "LoraProtocol.h"
+#include "RemoteBoardSync.h"
 #include "SwarmNodeState.h"
 #include "SwarmProtocol.h"
 
 namespace {
 
-constexpr size_t SERIAL_LINE_MAX = 256;
+constexpr size_t SERIAL_LINE_MAX = 384;
 constexpr uint32_t BEACON_INTERVAL_MS = 1000;
 constexpr uint32_t SELF_SEEN_INTERVAL_MS = 2000;
 constexpr uint32_t SATELLITE_HELLO_INTERVAL_MS = 1500;
@@ -19,6 +22,8 @@ core::ButtonDetector gButton;
 core::SwarmNodeState gState;
 FaceRenderer gFace;
 EspNowTransport gTransport;
+C3WifiBridge gWifi;
+core::C3WifiFallbackPolicy gWifiPolicy;
 
 char gSerialBuf[SERIAL_LINE_MAX];
 size_t gSerialLen = 0;
@@ -30,6 +35,8 @@ uint32_t gLastRenderMs = 0;
 uint32_t gLastTickSyncMs = 0;
 uint32_t gLocalTickDelta = 0;
 uint32_t gMoodChangedMs = 0;
+uint32_t gLastIdentifySeq = 0;
+uint32_t gLastMicroMsgSeq = 0;
 core::SwarmMood gPrevMood = core::SwarmMood::Idle;
 
 void trackMoodChange(uint32_t nowMs) {
@@ -75,15 +82,36 @@ void broadcastStateReliably(const core::SwarmPacket& pkt) {
 }
 
 void handleDaemonLine(const char* line, uint32_t nowMs) {
+    core::SuperDaemonCommand scmd;
+    if (core::parseSuperDaemonCommand(line, scmd)) {
+        if (scmd.type == core::SuperDaemonCmdType::WifiConfig) {
+            gWifi.saveConfig(scmd.hasSsid ? scmd.ssid : nullptr,
+                             scmd.hasPass ? scmd.pass : nullptr,
+                             scmd.hasUrl ? scmd.url : nullptr,
+                             scmd.hasToken ? scmd.token : nullptr);
+            Serial.println("# Wi-Fi config saved to NVS");
+            return;
+        }
+        if (scmd.type == core::SuperDaemonCmdType::WifiScan) {
+            gWifi.runWifiScanAndEmit(board::SWARM_WIFI_CHANNEL, gTransport);
+            return;
+        }
+    }
+
     core::DaemonCommand cmd;
     if (!core::parseDaemonCommand(line, cmd)) return;
 
     if (cmd.type == core::DaemonCmdType::ConductorDemote) {
         if (gState.demoteToSatellite()) {
             gLocalTickDelta = 0;
+            gWifiPolicy.onEspNowActivity(nowMs);
             Serial.println("# Demoted to satellite (daemon)");
         }
         return;
+    }
+
+    if (gWifiPolicy.onUsbConductorActive() || gWifi.isStaActive()) {
+        gWifi.disconnectAndRestoreChannel(board::SWARM_WIFI_CHANNEL, gTransport);
     }
 
     const bool wasConductor = gState.isConductor();
@@ -178,6 +206,10 @@ bool pollEspNowRx(uint32_t nowMs) {
                                (pkt.flags & core::FLAG_ACKED) != 0);
             }
         } else {
+            if (type == core::SwarmMsgType::ConductorBeacon ||
+                type == core::SwarmMsgType::StateUpdate) {
+                gWifiPolicy.onEspNowActivity(nowMs);
+            }
             const uint32_t prevTick = gState.swarmTick();
             if (gState.handleIncomingPacket(pkt, frame.rssi, nowMs)) {
                 if (gState.swarmTick() != prevTick || type == core::SwarmMsgType::ConductorBeacon) {
@@ -189,6 +221,28 @@ bool pollEspNowRx(uint32_t nowMs) {
         }
     }
     return changed;
+}
+
+bool applyRemoteSync(const core::RemoteBoardSyncData& sync, uint32_t nowMs) {
+    if (sync.hasTick) {
+        gState.setSwarmTick(sync.tick);
+        gLastTickSyncMs = nowMs;
+    }
+    const bool doIdentify = core::shouldTriggerIdentify(
+        sync.identifyActive, sync.identifySeq, gLastIdentifySeq);
+    gState.applyStateUpdate(sync.slot, sync.hasSlot,
+                            sync.mood, sync.hasMood,
+                            sync.label, sync.hasLabel,
+                            sync.subtext, sync.hasSubtext,
+                            doIdentify, nowMs);
+    trackMoodChange(nowMs);
+    if (core::shouldTriggerMicroMsg(sync.microMsgSeq, gLastMicroMsgSeq)) {
+        const uint8_t sec = core::clampMicroMsgSeconds(sync.microMsgMs);
+        const char* title = sync.microMsgTitle[0] ? sync.microMsgTitle : "MSG";
+        gState.triggerMicroMessage(title, sync.microMsgText,
+                                   static_cast<uint32_t>(sec) * 1000u, nowMs);
+    }
+    return true;
 }
 
 } // namespace
@@ -205,14 +259,17 @@ void setup() {
     const bool radioOk = gTransport.begin(board::SWARM_WIFI_CHANNEL, selfMac);
     gState.init(selfMac);
     const bool oledOk = gFace.begin();
+    gWifi.begin();
 
     char macStr[18];
     core::macToString(selfMac, macStr, sizeof(macStr));
-    Serial.printf("# SwarmFaces v1 boot MAC=%s OLED=%s ESPNOW=%s ch=%u\n",
+    Serial.printf("# SwarmFaces v1 boot MAC=%s OLED=%s ESPNOW=%s WIFI=%s ch=%u\n",
                   macStr, oledOk ? "OK" : "FAIL", radioOk ? "OK" : "FAIL",
+                  gWifi.isConfigured() ? "CFG" : "OFF",
                   static_cast<unsigned>(board::SWARM_WIFI_CHANNEL));
 
     const uint32_t nowMs = millis();
+    gWifiPolicy.init(nowMs);
     gLastTickSyncMs = nowMs;
     gLastRenderMs = nowMs;
     gMoodChangedMs = nowMs;
@@ -229,7 +286,25 @@ void loop() {
     if (gState.checkConductorTimeout(nowMs)) {
         Serial.println("# Demoted to satellite (USB timeout)");
         gLocalTickDelta = 0;
+        gWifiPolicy.onEspNowActivity(nowMs);
         needsRender = true;
+    }
+
+    const bool useWifi = gWifiPolicy.shouldUseWifi(nowMs, gState.isConductor(), gWifi.isConfigured());
+    if (useWifi) {
+        core::RemoteBoardSyncData sync;
+        const auto pollStatus = gWifi.pollBoardSync(gState, nowMs, sync);
+        if (pollStatus == C3WifiBridge::PollStatus::Ok) {
+            gWifiPolicy.onWifiPollResult(true, nowMs);
+            if (applyRemoteSync(sync, nowMs)) needsRender = true;
+        } else if (pollStatus == C3WifiBridge::PollStatus::Failed) {
+            if (gWifiPolicy.onWifiPollResult(false, nowMs)) {
+                gWifi.disconnectAndRestoreChannel(board::SWARM_WIFI_CHANNEL, gTransport);
+                Serial.println("# Wi-Fi failed 3x -> probing ESP-NOW ch 1");
+            }
+        }
+    } else if (gWifi.isStaActive()) {
+        gWifi.disconnectAndRestoreChannel(board::SWARM_WIFI_CHANNEL, gTransport);
     }
 
     const core::ButtonEvent ev = gButton.update(board::isBootButtonHigh(), nowMs);
@@ -242,6 +317,11 @@ void loop() {
                                gState.isShowingLabel(), gState.isSleeping(), outcome.acked);
                 emitSelfBoardSeen(nowMs);
                 gLastSelfSeenMs = nowMs;
+            } else if (useWifi && gWifi.isConnected()) {
+                char json[192];
+                core::formatButtonEventJson(json, sizeof(json), gState.selfMac(), outcome.gesture,
+                                            gState.isShowingLabel(), gState.isSleeping(), outcome.acked);
+                gWifi.postEvent(json);
             } else {
                 gTransport.broadcastPacket(gState.buildButtonPacket(outcome.gesture, outcome.acked, nowMs));
             }
@@ -255,7 +335,7 @@ void loop() {
             gLastSelfSeenMs = nowMs;
             emitSelfBoardSeen(nowMs);
         }
-    } else if ((nowMs - gLastHelloMs) >= SATELLITE_HELLO_INTERVAL_MS) {
+    } else if (!useWifi && (nowMs - gLastHelloMs) >= SATELLITE_HELLO_INTERVAL_MS) {
         gLastHelloMs = nowMs;
         gTransport.broadcastPacket(gState.buildHelloPacket(nowMs));
     }

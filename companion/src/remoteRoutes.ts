@@ -9,6 +9,7 @@ import {
   type DaemonCommand,
   type LoraEventRecord,
 } from "./protocol.js";
+import { buildRemoteBoardPayload, parseRemoteBoardQuery } from "./remoteBoardSync.js";
 import type { SwarmStore } from "./store.js";
 
 export interface RemoteRouteContext {
@@ -115,6 +116,28 @@ export async function handleRemoteRoute(
     return true;
   }
 
+  if (method === "GET" && pathname === "/api/remote/board") {
+    const parsedUrl = new URL(req.url ?? "/api/remote/board", "http://127.0.0.1");
+    const q = parseRemoteBoardQuery(parsedUrl);
+    if (!q) {
+      sendJson(req, res, 400, { error: "Required: valid 'mac' query parameter" });
+      return true;
+    }
+    const board = ctx.store.onBoardSeen({
+      mac: q.mac,
+      isConductor: false,
+      slot: q.slot,
+      mood: q.mood,
+      showingLabel: q.showLabel,
+      sleeping: q.sleeping,
+      rssi: q.rssi,
+      uptime: q.uptime,
+      transport: "wifi",
+    });
+    sendJson(req, res, 200, buildRemoteBoardPayload(board, ctx.nextTick(), ctx.store.nowMs()));
+    return true;
+  }
+
   if (method === "GET" && pathname === "/api/remote/sync") {
     const boards = ctx.store.getBoards();
     const boardByMac = new Map(boards.map((b) => [b.mac, b]));
@@ -201,6 +224,11 @@ export async function handleRemoteRoute(
     }
 
     ctx.store.handleMessage(parsed);
+    if (parsed.type === "button") {
+      const board = ctx.store.getBoard(parsed.mac);
+      const session = board?.sessionId ? ctx.store.getSession(board.sessionId) : undefined;
+      if (session) ctx.sendCommand(ctx.store.buildSessionSyncCommand(session));
+    }
     sendJson(req, res, 200, { ok: true, type: parsed.type });
     return true;
   }
