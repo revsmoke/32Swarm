@@ -83,9 +83,36 @@ function drawLabelView(ctx, board) {
   ctx.fillText((board.subtext || (board.mac || "").slice(-5)).slice(0, 12), 3, 28);
 }
 
+function drawMicroMessageView(ctx, msg, fallbackMood) {
+  const fg = fgForMood(msg.mood || fallbackMood || "coding");
+  ctx.fillStyle = BG;
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = fg;
+  ctx.fillRect(0, 0, W, 11);
+
+  ctx.fillStyle = BG;
+  ctx.font = "bold 8px ui-monospace, Menlo, monospace";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  ctx.fillText((msg.title || "MSG").slice(0, 11), 3, 2);
+
+  ctx.fillStyle = fg;
+  ctx.font = "8px ui-monospace, Menlo, monospace";
+  const text = String(msg.text || "");
+  ctx.fillText(text.slice(0, 12), 3, 14);
+  if (text.length > 12) {
+    ctx.fillText(text.slice(12, 24), 3, 26);
+  }
+}
+
 export function renderOledFace(ctx, board, nowMs) {
   if (board.identifyUntilMs && board.identifyUntilMs > nowMs) {
     drawIdentifyScreen(ctx, board, nowMs);
+    return;
+  }
+
+  if (board.microMessage && board.microMessage.expiresAtMs > nowMs) {
+    drawMicroMessageView(ctx, board.microMessage, board.mood);
     return;
   }
 

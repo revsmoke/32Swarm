@@ -17,6 +17,7 @@ constexpr uint8_t FLAG_SHOW_LABEL = 1u << 0;
 constexpr uint8_t FLAG_SLEEPING   = 1u << 1;
 constexpr uint8_t FLAG_IDENTIFY   = 1u << 2;
 constexpr uint8_t FLAG_ACKED      = 1u << 3;
+constexpr uint8_t FLAG_MICRO_MSG  = 1u << 4;
 
 enum class SwarmMood : uint8_t {
     Idle = 0,
@@ -66,7 +67,8 @@ enum class DaemonCmdType : uint8_t {
     Invalid = 0,
     ConductorHello,
     SetBoard,
-    BroadcastMood
+    BroadcastMood,
+    MicroMessage
 };
 
 struct DaemonCommand {
@@ -85,7 +87,17 @@ struct DaemonCommand {
     bool hasSubtext = false;
     bool identify = false;
     bool hasIdentify = false;
+    uint32_t durationMs = 8000;
+    bool hasDurationMs = false;
 };
+
+inline uint8_t clampMicroMsgSeconds(uint32_t durationMs) {
+    if (durationMs == 0) return 8;
+    const uint32_t sec = (durationMs + 500u) / 1000u;
+    if (sec < 2u) return 2;
+    if (sec > 30u) return 30;
+    return static_cast<uint8_t>(sec);
+}
 
 uint8_t computeChecksum(const SwarmPacket& pkt);
 void finalizePacket(SwarmPacket& pkt);

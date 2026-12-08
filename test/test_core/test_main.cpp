@@ -382,6 +382,57 @@ void test_node_packet_builders(void) {
     TEST_ASSERT_TRUE((upd.flags & FLAG_IDENTIFY) != 0);
 }
 
+void test_micro_message_parse_and_node_overlay(void) {
+    DaemonCommand cmd;
+    const char* line =
+        "{\"type\":\"micro_message\",\"mac\":\"FF:FF:FF:FF:FF:FF\","
+        "\"title\":\"Coffee\",\"text\":\"Fresh pot ready!\",\"mood\":\"done\",\"durationMs\":8000}";
+    TEST_ASSERT_TRUE(parseDaemonCommand(line, cmd));
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(DaemonCmdType::MicroMessage), static_cast<int>(cmd.type));
+    TEST_ASSERT_TRUE(isBroadcastMac(cmd.mac));
+    TEST_ASSERT_EQUAL_STRING("Coffee", cmd.label);
+    TEST_ASSERT_EQUAL_STRING("Fresh pot ready!", cmd.subtext);
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(SwarmMood::Done), static_cast<int>(cmd.mood));
+    TEST_ASSERT_EQUAL_UINT32(8000u, cmd.durationMs);
+    TEST_ASSERT_EQUAL_UINT8(8, clampMicroMsgSeconds(cmd.durationMs));
+    TEST_ASSERT_EQUAL_UINT8(2, clampMicroMsgSeconds(500));
+    TEST_ASSERT_EQUAL_UINT8(30, clampMicroMsgSeconds(60000));
+
+    // Verify ESP-NOW FLAG_MICRO_MSG packet preserves underlying agent label/subtext/mood
+    const uint8_t selfMac[6] = {0xB8, 0xF8, 0x62, 0x38, 0x61, 0x64};
+    const uint8_t cndMac[6]  = {0xB8, 0xF8, 0x62, 0x37, 0x52, 0xD0};
+    SwarmNodeState cnd, sat;
+    cnd.init(cndMac);
+    sat.init(selfMac);
+    sat.applyStateUpdate(2, true, SwarmMood::Coding, true, "RepoA", true, "Building", true, false, 100);
+
+    SwarmPacket pkt = cnd.buildMicroMessagePacket(BROADCAST_MAC, "Coffee", "Fresh pot ready!", SwarmMood::Done, 6, 500);
+    TEST_ASSERT_EQUAL_UINT32(65u, static_cast<uint32_t>(sizeof(SwarmPacket)));
+    TEST_ASSERT_TRUE(validatePacket(pkt));
+    TEST_ASSERT_TRUE((pkt.flags & FLAG_MICRO_MSG) != 0);
+    TEST_ASSERT_EQUAL_UINT8(6, pkt.slot);
+
+    TEST_ASSERT_TRUE(sat.handleIncomingPacket(pkt, -45, 1000));
+    TEST_ASSERT_TRUE(sat.isMicroMessageActive(1000));
+    TEST_ASSERT_TRUE(sat.isMicroMessageActive(6999));
+    TEST_ASSERT_FALSE(sat.isMicroMessageActive(7000));
+    TEST_ASSERT_EQUAL_STRING("Coffee", sat.microMsgTitle());
+    TEST_ASSERT_EQUAL_STRING("Fresh pot ready!", sat.microMsgText());
+
+    // Underlying agent state must NOT be clobbered!
+    TEST_ASSERT_EQUAL_UINT8(2, sat.slot());
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(SwarmMood::Coding), static_cast<int>(sat.mood()));
+    TEST_ASSERT_EQUAL_STRING("RepoA", sat.label());
+    TEST_ASSERT_EQUAL_STRING("Building", sat.subtext());
+
+    // SingleClick dismisses active micro-message without toggling showingLabel
+    TEST_ASSERT_FALSE(sat.isShowingLabel());
+    auto out = sat.handleLocalButton(ButtonEvent::SingleClick, 2000);
+    TEST_ASSERT_FALSE(sat.isMicroMessageActive(2000));
+    TEST_ASSERT_FALSE(sat.isShowingLabel());
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(SwarmGesture::None), static_cast<int>(out.gesture));
+}
+
 int main(int argc, char** argv) {
     (void)argc;
     (void)argv;
@@ -404,6 +455,7 @@ int main(int argc, char** argv) {
     RUN_TEST(test_node_incoming_packets_and_sleep_wake);
     RUN_TEST(test_node_local_button_gestures);
     RUN_TEST(test_node_packet_builders);
+    RUN_TEST(test_micro_message_parse_and_node_overlay);
 
     return UNITY_END();
 }

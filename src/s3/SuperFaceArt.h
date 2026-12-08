@@ -2,10 +2,58 @@
 
 #include <U8g2lib.h>
 #include <cstdint>
+#include <cstring>
 
+#include "HeltecBoard.h"
 #include "SwarmProtocol.h"
 
 namespace s3art {
+
+inline void drawMicroMsgPopup(U8G2& u8g2, const char* title, const char* text) {
+    u8g2.setDrawColor(1);
+    u8g2.drawFrame(0, 0, heltec::OLED_WIDTH, heltec::OLED_HEIGHT);
+    u8g2.drawFrame(1, 1, heltec::OLED_WIDTH - 2, heltec::OLED_HEIGHT - 2);
+    u8g2.drawBox(2, 2, heltec::OLED_WIDTH - 4, 13);
+
+    u8g2.setDrawColor(0);
+    u8g2.setFont(u8g2_font_6x10_tf);
+    char hdr[18];
+    const char* rawTitle = (title && title[0]) ? title : "MSG";
+    const size_t tlen = std::strlen(rawTitle);
+    const size_t tcopy = (tlen < 16) ? tlen : 16;
+    std::memcpy(hdr, rawTitle, tcopy);
+    hdr[tcopy] = '\0';
+    u8g2.drawStr((heltec::OLED_WIDTH - u8g2.getStrWidth(hdr)) / 2, 12, hdr);
+    u8g2.setDrawColor(1);
+
+    const char* txt = text ? text : "";
+    const size_t len = std::strlen(txt);
+    char line1[22] = "", line2[22] = "";
+    constexpr size_t kLineMax = 19;
+    if (len <= kLineMax) {
+        std::memcpy(line1, txt, len);
+        line1[len] = '\0';
+    } else {
+        size_t split = kLineMax;
+        for (size_t i = kLineMax; i >= 8; --i) {
+            if (txt[i] == ' ') { split = i; break; }
+        }
+        std::memcpy(line1, txt, split);
+        line1[split] = '\0';
+        const char* rest = txt + split;
+        while (*rest == ' ') ++rest;
+        const size_t rlen = std::strlen(rest);
+        const size_t rcopy = (rlen < kLineMax) ? rlen : kLineMax;
+        std::memcpy(line2, rest, rcopy);
+        line2[rcopy] = '\0';
+    }
+    u8g2.drawStr(6, line2[0] ? 31 : 38, line1);
+    if (line2[0] != '\0') u8g2.drawStr(6, 45, line2);
+
+    u8g2.setFont(u8g2_font_5x7_tf);
+    const char* hint = "PRG: dismiss";
+    u8g2.drawStr((heltec::OLED_WIDTH - u8g2.getStrWidth(hint)) / 2, 59, hint);
+}
 
 inline void drawMoodFace(U8G2& u8g2, core::SwarmMood mood, int ox, int oy, uint32_t nowMs) {
     // 58x36 animated face region anchored at (ox, oy)

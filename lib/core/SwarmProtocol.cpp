@@ -297,6 +297,8 @@ bool parseDaemonCommand(const char* line, DaemonCommand& outCmd) {
                 outCmd.type = DaemonCmdType::SetBoard;
             } else if (std::strcmp(valBuf, "broadcast_mood") == 0) {
                 outCmd.type = DaemonCmdType::BroadcastMood;
+            } else if (std::strcmp(valBuf, "micro_message") == 0) {
+                outCmd.type = DaemonCmdType::MicroMessage;
             } else {
                 outCmd.type = DaemonCmdType::Invalid;
             }
@@ -322,12 +324,15 @@ bool parseDaemonCommand(const char* line, DaemonCommand& outCmd) {
             } else {
                 outCmd.hasMood = true;
             }
-        } else if (std::strcmp(key, "label") == 0) {
+        } else if (std::strcmp(key, "label") == 0 || std::strcmp(key, "title") == 0) {
             if (!parseJsonString(p, outCmd.label, sizeof(outCmd.label))) return false;
             outCmd.hasLabel = true;
-        } else if (std::strcmp(key, "subtext") == 0) {
+        } else if (std::strcmp(key, "subtext") == 0 || std::strcmp(key, "text") == 0) {
             if (!parseJsonString(p, outCmd.subtext, sizeof(outCmd.subtext))) return false;
             outCmd.hasSubtext = true;
+        } else if (std::strcmp(key, "durationMs") == 0) {
+            if (!parseJsonUint(p, outCmd.durationMs)) return false;
+            outCmd.hasDurationMs = true;
         } else if (std::strcmp(key, "identify") == 0) {
             if (!parseJsonBool(p, outCmd.identify)) return false;
             outCmd.hasIdentify = true;
@@ -358,6 +363,12 @@ bool parseDaemonCommand(const char* line, DaemonCommand& outCmd) {
             return outCmd.hasMac;
         case DaemonCmdType::BroadcastMood:
             return outCmd.hasMood;
+        case DaemonCmdType::MicroMessage:
+            if (!outCmd.hasMac) {
+                std::memcpy(outCmd.mac, BROADCAST_MAC, 6);
+                outCmd.hasMac = true;
+            }
+            return outCmd.hasSubtext || outCmd.hasLabel;
         case DaemonCmdType::Invalid:
         default:
             return false;

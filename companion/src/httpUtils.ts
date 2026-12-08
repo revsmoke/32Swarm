@@ -107,6 +107,9 @@ export function formatActivityLog(ev: ActivityEvent): string {
   if (ev.kind === "lora") {
     return `[swarm-faces] [lora] ${ev.mac} ${ev.action} -> ${ev.label} (rssi=${ev.rssi}, snr=${ev.snr})`;
   }
+  if (ev.kind === "message") {
+    return `[swarm-faces] [msg] ${ev.target} ${ev.title}: ${ev.text} (${ev.durationMs}ms)`;
+  }
   const detail =
     ev.gesture === "double"
       ? ev.acked

@@ -18,7 +18,10 @@ struct SuperRenderStatus {
     float lastLoraSnr = 0.0f;
     uint8_t battPct = 255;
     bool identifyActive = false;
+    bool microMsgActive = false;
     const uint8_t* selfMac = nullptr;
+    const char* microMsgTitle = nullptr;
+    const char* microMsgText = nullptr;
     const char* ticker = nullptr;
     const char* toast = nullptr;
 };
@@ -36,6 +39,7 @@ public:
 
 private:
     void drawIdentifyOverlay(const SuperRenderStatus& st, uint32_t nowMs);
+    void drawMicroMessageOverlay(const SuperRenderStatus& st);
     void drawConductorDashboard(const core::SuperSessionTable& sessions,
                                 const SuperRenderStatus& st,
                                 uint32_t nowMs);

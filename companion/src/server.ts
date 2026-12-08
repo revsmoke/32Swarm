@@ -14,6 +14,9 @@ import {
   sendJson,
   serveStatic,
 } from "./httpUtils.js";
+import { McpClientManager } from "./mcp/mcpClientManager.js";
+import { handleMcpClientRoute } from "./mcp/mcpClientRoutes.js";
+import { handleMcpRoute } from "./mcp/mcpRoutes.js";
 import { isSwarmMood, type ActivityEvent, type LoraEventRecord } from "./protocol.js";
 import { NetworkAdminService } from "./networkAdmin.js";
 import { handleNetworkRoute } from "./networkRoutes.js";
@@ -30,6 +33,9 @@ export interface CompanionServerOptions {
   demoIntervalMs?: number;
   authToken?: string;
   configPath?: string;
+  mcpClientsPath?: string;
+  repoRoot?: string;
+  logDir?: string;
   networkAdmin?: NetworkAdminService;
   logger?: (line: string) => void;
   onRemotePing?: (ev: LoraEventRecord) => void;
@@ -47,6 +53,7 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
   const requestedPort = options.port ?? 4242;
   const defaultPublicDir = fileURLToPath(new URL("../public", import.meta.url));
   const publicDir = resolve(options.publicDir ?? defaultPublicDir);
+  const repoRoot = resolve(options.repoRoot ?? fileURLToPath(new URL("../..", import.meta.url)));
 
   const store = new SwarmStore();
   const transport = options.transport;
@@ -58,6 +65,7 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
       ...(options.configPath ? { configPath: options.configPath } : {}),
       envAuthToken: options.authToken ?? "",
     });
+  const mcpClients = new McpClientManager(options.mcpClientsPath);
   let boundPort = requestedPort;
   let remoteTick = 0;
 
@@ -155,6 +163,33 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
           superCount: store.getSuperNodes().length,
           demoRunning: demo.isRunning(),
         });
+        return;
+      }
+
+      if (
+        await handleMcpRoute(method, pathname, req, res, {
+          store,
+          demo,
+          transport,
+          networkAdmin,
+          repoRoot,
+          port: boundPort,
+          allowLan,
+          ...(options.logDir ? { logDir: options.logDir } : {}),
+          logger,
+        })
+      ) {
+        return;
+      }
+
+      if (
+        await handleMcpClientRoute(method, pathname, req, res, {
+          mcpClients,
+          store,
+          transport,
+          logger,
+        })
+      ) {
         return;
       }
 
@@ -389,6 +424,7 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
       await new Promise<void>((resolveClose) => wss.close(() => resolveClose()));
       httpServer.closeAllConnections?.();
       await new Promise<void>((resolveClose) => httpServer.close(() => resolveClose()));
+      await mcpClients.closeAll();
       await transport.close();
     },
   };

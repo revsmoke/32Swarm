@@ -59,6 +59,8 @@ void SuperOledRenderer::render(const core::SuperSessionTable& sessions,
 
     if (st.identifyActive) {
         drawIdentifyOverlay(st, nowMs);
+    } else if (st.microMsgActive) {
+        drawMicroMessageOverlay(st);
     } else if (st.isConductor) {
         drawConductorDashboard(sessions, st, nowMs);
     } else {
@@ -66,6 +68,10 @@ void SuperOledRenderer::render(const core::SuperSessionTable& sessions,
     }
 
     u8g2_.sendBuffer();
+}
+
+void SuperOledRenderer::drawMicroMessageOverlay(const SuperRenderStatus& st) {
+    s3art::drawMicroMsgPopup(u8g2_, st.microMsgTitle, st.microMsgText);
 }
 
 void SuperOledRenderer::drawIdentifyOverlay(const SuperRenderStatus& st, uint32_t nowMs) {

@@ -6,8 +6,9 @@ COMPANION_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 PORT="${PORT:-4249}"
 BASE_URL="http://127.0.0.1:${PORT}"
 SESSION="swarm-hud-${PORT}"
-TEMP_NET_CFG="/tmp/swarm-hud-net-${PORT}.json"
-SERVER_PID=""
+  TEMP_NET_CFG="/tmp/swarm-hud-net-${PORT}.json"
+  TEMP_MCP_CFG="/tmp/swarm-hud-mcp-${PORT}.json"
+  SERVER_PID=""
 
 cleanup() {
   playwright-cli -s="$SESSION" close >/dev/null 2>&1 || true
@@ -15,14 +16,14 @@ cleanup() {
     kill "$SERVER_PID" 2>/dev/null || true
     wait "$SERVER_PID" 2>/dev/null || true
   fi
-  rm -f "$TEMP_NET_CFG"
+  rm -f "$TEMP_NET_CFG" "$TEMP_MCP_CFG"
 }
 trap cleanup EXIT
 
 echo "[hud-e2e] Starting mock companion daemon on ${BASE_URL}..."
 cd "$COMPANION_DIR"
-rm -f "$TEMP_NET_CFG"
-SWARM_CONFIG_PATH="$TEMP_NET_CFG" MOCK_SWARM=1 PORT="$PORT" ./node_modules/.bin/tsx src/cli.ts >"/tmp/swarm-hud-${PORT}.log" 2>&1 &
+rm -f "$TEMP_NET_CFG" "$TEMP_MCP_CFG"
+SWARM_MCP_CLIENTS_PATH="$TEMP_MCP_CFG" SWARM_CONFIG_PATH="$TEMP_NET_CFG" MOCK_SWARM=1 PORT="$PORT" ./node_modules/.bin/tsx src/cli.ts >"/tmp/swarm-hud-${PORT}.log" 2>&1 &
 SERVER_PID=$!
 
 for _ in $(seq 1 40); do
@@ -288,6 +289,42 @@ echo "$NET_FEEDBACK" | grep -q '"selectedSsid": "Home-2.4G"'
 echo "$NET_FEEDBACK" | grep -q '"isOk": true'
 echo "$NET_FEEDBACK" | grep -q '11301 ✓'
 echo "$NET_FEEDBACK" | grep -q '11401 ✓'
+
+echo "[hud-e2e] Sending Micro-Message via HUD bar and verifying MSG feed entry..."
+playwright-cli -s="$SESSION" eval "() => {
+  document.getElementById('msg-title').value = 'DemoMsg';
+  document.getElementById('msg-text').value = 'OLED popup live!';
+  document.getElementById('msg-send-btn').click();
+}" >/dev/null
+sleep 0.4
+MSG_CHECK=$(playwright-cli -s="$SESSION" eval "() => ({
+  status: document.getElementById('msg-status')?.textContent?.trim(),
+  feed: document.getElementById('event-feed')?.textContent?.trim()
+})")
+echo "$MSG_CHECK"
+echo "$MSG_CHECK" | grep -q 'DemoMsg'
+echo "$MSG_CHECK" | grep -q 'OLED popup live!'
+
+echo "[hud-e2e] Verifying External MCP Servers panel (add self /mcp, connect, discover tools)..."
+playwright-cli -s="$SESSION" eval "() => {
+  document.getElementById('mcp-srv-name').value = 'SelfMCP';
+  document.getElementById('mcp-srv-url').value = window.location.origin + '/mcp';
+  document.getElementById('mcp-add-btn').click();
+}" >/dev/null
+sleep 0.45
+playwright-cli -s="$SESSION" eval "() => {
+  document.querySelector('[data-action=\"mcp-connect\"]')?.click();
+}" >/dev/null
+sleep 0.65
+MCP_CHECK=$(playwright-cli -s="$SESSION" eval "() => ({
+  endpoint: document.getElementById('mcp-endpoint-url')?.textContent?.trim(),
+  listText: document.getElementById('mcp-server-list')?.textContent?.trim(),
+  toolCount: document.querySelectorAll('#mcp-tool-select option').length
+})")
+echo "$MCP_CHECK"
+echo "$MCP_CHECK" | grep -q '/mcp'
+echo "$MCP_CHECK" | grep -q 'CONNECTED (11 tools)'
+echo "$MCP_CHECK" | grep -q '"toolCount": 11'
 
 echo "[hud-e2e] Checking browser console for errors..."
 CONSOLE_OUT=$(playwright-cli -s="$SESSION" console error)

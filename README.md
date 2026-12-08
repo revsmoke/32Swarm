@@ -174,9 +174,51 @@ Running 5, 6, or 10 AI agents at once while you only have 4 physical boards on y
 - **Virtual Overflow Faces:** Sessions beyond your physical boards appear automatically in the Web HUD as live animated virtual OLEDs (and still sync to your Pocket LoRa deck!).
 - **One-Click Swapping:** Use the dropdown on any physical board card to swap two boards instantly, or send any Virtual Overflow agent straight onto a physical desk board.
 
+### Micro-Messages (Timed OLED Popups)
+Want to beam a quick custom note ("Deploy live!", "Lunch in 5m", or an alert from a script/MCP tool) straight onto your desk OLEDs and Pocket LoRa deck?
+- **From the Web HUD:** Use the **Micro-Message** bar at the top of `http://127.0.0.1:4242` (pick `All Boards`, `Super-Nodes Only`, or a specific `#1–#4` slot, set a short title + message + `5s/8s/15s` timer, and click **Send Message**).
+- **From curl / any script:**
+  ```bash
+  curl -s -X POST http://127.0.0.1:4242/api/boards/message \
+    -H 'Content-Type: application/json' \
+    -d '{"target":"all","title":"Deploy","text":"v2.1 is live!","mood":"done","durationMs":8000}'
+  ```
+- **From AI Agents via MCP:** Just ask your AI assistant to call `swarm_send_micro_message`!
+
 ---
 
-## 5. Running the Tests
+## 5. 32Swarm MCP Server & Built-In MCP Client
+
+32Swarm speaks the latest **Model Context Protocol (MCP)** in **both directions**:
+1. **32Swarm MCP Server** — Let Claude Code, OpenAI Codex, or Antigravity inspect your live boards, run full system diagnostics (`swarm_diagnose_system`), scan 2.4 GHz Wi-Fi, identify hardware, or beam micro-messages straight to your OLEDs!
+   - **Streamable HTTP (recommended, localhost-only):** `http://127.0.0.1:4242/mcp` (11 tools, 6 resources, 3 setup/troubleshooting prompts — strictly protected against DNS rebinding and external proxy headers).
+   - **Stdio fallback:** `npm --prefix /path/to/32Swarm/companion run mcp:stdio` (proxies cleanly to the running daemon on `:4242` so it never fights over USB Serial!).
+
+**Quick Client Snippets:**
+- **Claude Code:**
+  ```bash
+  claude mcp add --transport http 32swarm http://127.0.0.1:4242/mcp
+  ```
+- **OpenAI Codex (`~/.codex/config.toml`):**
+  ```toml
+  [mcp_servers.32swarm]
+  url = "http://127.0.0.1:4242/mcp"
+  ```
+- **Antigravity (`mcp_config.json`):**
+  ```json
+  {
+    "mcpServers": {
+      "32swarm": { "serverUrl": "http://127.0.0.1:4242/mcp" }
+    }
+  }
+  ```
+
+2. **Built-In MCP Client (External MCP Servers Panel):**
+   Scroll to **MCP Server & External MCP Clients** in the Web HUD (`http://127.0.0.1:4242`) to connect 32Swarm to *other* Streamable HTTP or Stdio MCP servers (configs saved outside git in `~/.config/swarm-faces/mcp-clients.json` with `0600` permissions and masked headers/env), run any discovered tool, and click **Run & Send to Boards** to pipe the result straight onto your physical OLEDs!
+
+---
+
+## 6. Running the Tests
 
 We keep both the C++ firmware logic and the Node/TypeScript companion covered with fast automated tests:
 
@@ -194,7 +236,7 @@ bash companion/test/hud.browser.sh
 
 ---
 
-## 6. Deep-Dive Reference Docs
+## 7. Deep-Dive Reference Docs
 
 | Document | What's Inside |
 | :--- | :--- |

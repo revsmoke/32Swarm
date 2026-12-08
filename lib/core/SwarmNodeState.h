@@ -9,6 +9,7 @@ namespace core {
 
 constexpr uint32_t CONDUCTOR_TIMEOUT_MS = 10000;
 constexpr uint32_t IDENTIFY_DURATION_MS = 2500;
+constexpr uint32_t MICRO_MSG_DEFAULT_MS = 8000;
 
 enum class SwarmRole : uint8_t {
     Satellite = 0,
@@ -36,6 +37,12 @@ public:
     bool isShowingLabel() const { return showingLabel_; }
     bool isSleeping() const { return sleeping_; }
     bool isIdentifyActive(uint32_t nowMs) const;
+    bool isMicroMessageActive(uint32_t nowMs) const;
+    const char* microMsgTitle() const { return microMsgTitle_; }
+    const char* microMsgText() const { return microMsgText_; }
+    uint32_t microMsgStartMs() const { return microMsgStartMs_; }
+    void triggerMicroMessage(const char* title, const char* text, uint32_t durationMs, uint32_t nowMs);
+    void dismissMicroMessage();
     uint32_t swarmTick() const { return swarmTick_; }
     int8_t lastConductorRssi() const { return lastConductorRssi_; }
 
@@ -60,6 +67,10 @@ public:
                                        uint8_t slot, SwarmMood mood,
                                        const char* label, const char* subtext,
                                        bool identify, uint32_t uptimeMs) const;
+    SwarmPacket buildMicroMessagePacket(const uint8_t targetMac[6],
+                                        const char* title, const char* text,
+                                        SwarmMood mood, uint8_t durationSec,
+                                        uint32_t uptimeMs) const;
 
 private:
     uint8_t selfMac_[6] = {0};
@@ -76,6 +87,12 @@ private:
     bool sleeping_ = false;
     bool identifyActive_ = false;
     uint32_t identifyStartMs_ = 0;
+
+    bool microMsgActive_ = false;
+    uint32_t microMsgStartMs_ = 0;
+    uint32_t microMsgDurationMs_ = MICRO_MSG_DEFAULT_MS;
+    char microMsgTitle_[SWARM_LABEL_SIZE] = "MSG";
+    char microMsgText_[SWARM_SUBTEXT_SIZE] = "";
 
     uint32_t swarmTick_ = 0;
     int8_t lastConductorRssi_ = 0;

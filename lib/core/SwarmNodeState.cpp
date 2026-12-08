@@ -21,6 +21,11 @@ void SwarmNodeState::init(const uint8_t selfMac[6]) {
     sleeping_ = false;
     identifyActive_ = false;
     identifyStartMs_ = 0;
+    microMsgActive_ = false;
+    microMsgStartMs_ = 0;
+    microMsgDurationMs_ = MICRO_MSG_DEFAULT_MS;
+    copyCString("MSG", microMsgTitle_, sizeof(microMsgTitle_));
+    microMsgText_[0] = '\0';
     swarmTick_ = 0;
     lastConductorRssi_ = 0;
 }
@@ -30,6 +35,47 @@ bool SwarmNodeState::isIdentifyActive(uint32_t nowMs) const {
         return false;
     }
     return (nowMs - identifyStartMs_) < IDENTIFY_DURATION_MS;
+}
+
+bool SwarmNodeState::isMicroMessageActive(uint32_t nowMs) const {
+    if (!microMsgActive_) {
+        return false;
+    }
+    return (nowMs - microMsgStartMs_) < microMsgDurationMs_;
+}
+
+void SwarmNodeState::triggerMicroMessage(const char* title, const char* text, uint32_t durationMs, uint32_t nowMs) {
+    microMsgActive_ = true;
+    microMsgStartMs_ = nowMs;
+    const uint8_t sec = clampMicroMsgSeconds(durationMs);
+    microMsgDurationMs_ = static_cast<uint32_t>(sec) * 1000u;
+    copyCString((title && title[0] != '\0') ? title : "MSG", microMsgTitle_, sizeof(microMsgTitle_));
+    copyCString(text ? text : "", microMsgText_, sizeof(microMsgText_));
+}
+
+void SwarmNodeState::dismissMicroMessage() {
+    microMsgActive_ = false;
+}
+
+SwarmPacket SwarmNodeState::buildMicroMessagePacket(const uint8_t targetMac[6],
+                                                    const char* title, const char* text,
+                                                    SwarmMood mood, uint8_t durationSec,
+                                                    uint32_t uptimeMs) const {
+    SwarmPacket pkt{};
+    pkt.type = static_cast<uint8_t>(SwarmMsgType::StateUpdate);
+    std::memcpy(pkt.srcMac, selfMac_, 6);
+    std::memcpy(pkt.targetMac, targetMac ? targetMac : BROADCAST_MAC, 6);
+    pkt.swarmTick = swarmTick_;
+    pkt.uptimeMs = uptimeMs;
+    const uint8_t clamped = (durationSec == 0) ? 8u : ((durationSec < 2u) ? 2u : ((durationSec > 30u) ? 30u : durationSec));
+    pkt.slot = clamped;
+    pkt.mood = static_cast<uint8_t>(mood);
+    pkt.gesture = static_cast<uint8_t>(SwarmGesture::None);
+    pkt.flags = FLAG_MICRO_MSG;
+    copyCString((title && title[0] != '\0') ? title : "MSG", pkt.label, sizeof(pkt.label));
+    copyCString(text ? text : "", pkt.subtext, sizeof(pkt.subtext));
+    finalizePacket(pkt);
+    return pkt;
 }
 
 uint8_t SwarmNodeState::statusFlags(bool acked) const {
@@ -51,6 +97,9 @@ void SwarmNodeState::onUsbDaemonHeartbeat(uint32_t nowMs, bool hasTick, uint32_t
 bool SwarmNodeState::checkConductorTimeout(uint32_t nowMs) {
     if (identifyActive_ && (nowMs - identifyStartMs_) >= IDENTIFY_DURATION_MS) {
         identifyActive_ = false;
+    }
+    if (microMsgActive_ && (nowMs - microMsgStartMs_) >= microMsgDurationMs_) {
+        microMsgActive_ = false;
     }
     if (role_ == SwarmRole::Conductor && (nowMs - lastUsbHeartbeatMs_) >= CONDUCTOR_TIMEOUT_MS) {
         role_ = SwarmRole::Satellite;
@@ -121,6 +170,12 @@ bool SwarmNodeState::handleIncomingPacket(const SwarmPacket& pkt, int8_t rssi, u
         }
         lastConductorRssi_ = rssi;
 
+        if ((pkt.flags & FLAG_MICRO_MSG) != 0) {
+            const uint8_t sec = (pkt.slot == 0) ? 8u : ((pkt.slot < 2u) ? 2u : ((pkt.slot > 30u) ? 30u : pkt.slot));
+            triggerMicroMessage(pkt.label, pkt.subtext, static_cast<uint32_t>(sec) * 1000u, nowMs);
+            return true;
+        }
+
         const bool hasSlot = (pkt.slot != 0);
         const bool hasLabel = (pkt.label[0] != '\0');
         const bool hasSubtext = (!isBcast) || (pkt.subtext[0] != '\0');
@@ -138,11 +193,14 @@ bool SwarmNodeState::handleIncomingPacket(const SwarmPacket& pkt, int8_t rssi, u
 }
 
 LocalButtonOutcome SwarmNodeState::handleLocalButton(ButtonEvent ev, uint32_t nowMs) {
-    (void)nowMs;
     LocalButtonOutcome out{};
 
     switch (ev) {
         case ButtonEvent::SingleClick:
+            if (isMicroMessageActive(nowMs)) {
+                dismissMicroMessage();
+                return out;
+            }
             showingLabel_ = !showingLabel_;
             out.gesture = SwarmGesture::Click;
             break;

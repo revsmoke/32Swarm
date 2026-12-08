@@ -21,6 +21,41 @@ export async function handleBoardRoute(
 ): Promise<boolean> {
   const { store, demo, transport, logger } = ctx;
 
+  if (method === "POST" && pathname === "/api/boards/message") {
+    const body = await readJsonBody(req);
+    if (!body || typeof body.text !== "string" || !body.text.trim()) {
+      sendJson(req, res, 400, { error: "Required: non-empty 'text'" });
+      return true;
+    }
+    if (body.mood !== undefined && !isSwarmMood(body.mood)) {
+      sendJson(req, res, 400, { error: "Invalid mood" });
+      return true;
+    }
+    const target =
+      typeof body.target === "string" || typeof body.target === "number" ? body.target : "all";
+    const result = store.sendMicroMessage({
+      target,
+      text: body.text,
+      ...(typeof body.title === "string" ? { title: body.title } : {}),
+      ...(body.mood !== undefined ? { mood: body.mood } : {}),
+      ...(typeof body.durationMs === "number" ? { durationMs: body.durationMs } : {}),
+    });
+    if (!result) {
+      sendJson(req, res, 404, { error: "Target board not found or empty message" });
+      return true;
+    }
+    transport.send(result.command);
+    sendJson(req, res, 200, {
+      ok: true,
+      target: result.target,
+      title: result.title,
+      text: result.text,
+      durationMs: result.durationMs,
+      expiresAtMs: result.expiresAtMs,
+    });
+    return true;
+  }
+
   if (method === "POST" && pathname === "/api/boards/clear") {
     if (demo.isRunning()) demo.stop();
     const prevSessions = store.getAllSessions();

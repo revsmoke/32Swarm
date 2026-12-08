@@ -42,12 +42,49 @@ void FaceRenderer::render(const core::SwarmNodeState& state, uint32_t nowMs, uin
     u8g2_.setDrawColor(1);
     if (state.isIdentifyActive(nowMs)) {
         drawIdentifyOverlay(state);
+    } else if (state.isMicroMessageActive(nowMs)) {
+        drawMicroMessageOverlay(state);
     } else if (state.isShowingLabel()) {
         drawLabelView(state);
     } else {
         drawFaceView(state, nowMs, syncAnimMs);
     }
     u8g2_.sendBuffer();
+}
+
+void FaceRenderer::drawMicroMessageOverlay(const core::SwarmNodeState& state) {
+    u8g2_.drawFrame(0, 0, board::OLED_WIDTH, board::OLED_HEIGHT);
+    u8g2_.drawBox(1, 1, board::OLED_WIDTH - 2, 9);
+    u8g2_.setDrawColor(0);
+    u8g2_.setFont(u8g2_font_5x7_tf);
+    char hdr[16];
+    truncateStr(state.microMsgTitle(), hdr, sizeof(hdr), 13);
+    u8g2_.drawStr((board::OLED_WIDTH - u8g2_.getStrWidth(hdr)) / 2, 8, hdr[0] ? hdr : "MSG");
+    u8g2_.setDrawColor(1);
+
+    // Clean 2-line wrap (max 12 chars/line inside 72px width)
+    const char* txt = state.microMsgText();
+    const size_t len = std::strlen(txt);
+    char line1[16] = "", line2[16] = "";
+    constexpr size_t kLineMax = 12;
+    if (len <= kLineMax) {
+        std::memcpy(line1, txt, len);
+        line1[len] = '\0';
+    } else {
+        size_t split = kLineMax;
+        for (size_t i = kLineMax; i >= 5; --i) {
+            if (txt[i] == ' ') { split = i; break; }
+        }
+        std::memcpy(line1, txt, split);
+        line1[split] = '\0';
+        const char* rest = txt + split;
+        while (*rest == ' ') ++rest;
+        truncateStr(rest, line2, sizeof(line2), kLineMax);
+    }
+    u8g2_.drawStr(4, line2[0] ? 21 : 26, line1);
+    if (line2[0] != '\0') {
+        u8g2_.drawStr(4, 33, line2);
+    }
 }
 
 void FaceRenderer::drawIdentifyOverlay(const core::SwarmNodeState& state) {

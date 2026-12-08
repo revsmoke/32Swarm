@@ -1,36 +1,17 @@
+import { applyMicroMessage, type MicroMessageResult, type SendMicroMessageInput } from "./microMessage.js";
 import {
-  MAX_LABEL_LEN,
-  MAX_SUBTEXT_LEN,
-  normalizeMac,
-  sanitizeAscii,
-  type ActivityEvent,
-  type ActivityEventInput,
-  type AgentSessionRecord,
-  type BoardRecord,
-  type BoardRole,
-  type ConductorMessage,
-  type DaemonCommand,
-  type LoraEventRecord,
-  type SuperNodeRecord,
-  type SwarmMood,
+  MAX_LABEL_LEN, MAX_SUBTEXT_LEN, normalizeMac, sanitizeAscii,
+  type ActivityEvent, type ActivityEventInput, type AgentSessionRecord, type BoardRecord,
+  type BoardRole, type ConductorMessage, type DaemonCommand, type LoraEventRecord,
+  type MessageEventRecord, type SuperNodeRecord, type SwarmMood,
 } from "./protocol.js";
 import {
-  assignSessionToTarget,
-  resolveLegacyBoard,
-  routeSessionedUpdate,
-  swapTwoBoards,
-  type SessionRouterContext,
-  type SessionUpdateArgs,
-  type SessionUpdateResult,
+  assignSessionToTarget, resolveLegacyBoard, routeSessionedUpdate, swapTwoBoards,
+  type SessionRouterContext, type SessionUpdateArgs, type SessionUpdateResult,
 } from "./sessionRouter.js";
 import {
-  buildSessionRemoveCmd,
-  buildSessionSyncCmd,
-  handleRemoteAction,
-  performSuperIdentify,
-  SUPER_IDENTIFY_MS,
-  type RemoteActionMsg,
-  type SuperSeenMsg,
+  buildSessionRemoveCmd, buildSessionSyncCmd, handleRemoteAction, performSuperIdentify,
+  SUPER_IDENTIFY_MS, type RemoteActionMsg, type SuperSeenMsg,
 } from "./superNodes.js";
 
 export type AgentUpdateInput = SessionUpdateArgs;
@@ -86,40 +67,24 @@ export class SwarmStore {
   }
 
   getVirtualSessions(): AgentSessionRecord[] {
-    return Array.from(this.sessions.values())
-      .filter((s) => s.assignedMac === null)
-      .map((s) => ({ ...s }))
+    return Array.from(this.sessions.values()).filter((s) => s.assignedMac === null).map((s) => ({ ...s }))
       .sort((a, b) => b.updatedMs - a.updatedMs || a.sessionId.localeCompare(b.sessionId));
   }
-
   getAllSessions(): AgentSessionRecord[] {
-    return Array.from(this.sessions.values())
-      .map((s) => ({ ...s }))
+    return Array.from(this.sessions.values()).map((s) => ({ ...s }))
       .sort((a, b) => b.updatedMs - a.updatedMs || a.sessionId.localeCompare(b.sessionId));
   }
-
   getSession(sessionId: string): AgentSessionRecord | undefined {
     const found = this.sessions.get(sessionId);
     return found ? { ...found } : undefined;
   }
-
   getSuperNodes(): SuperNodeRecord[] {
-    return Array.from(this.superNodes.values())
-      .map((n) => ({ ...n }))
+    return Array.from(this.superNodes.values()).map((n) => ({ ...n }))
       .sort((a, b) => a.role.localeCompare(b.role) || a.mac.localeCompare(b.mac));
   }
-
-  buildSessionSyncCommand(session: AgentSessionRecord): DaemonCommand {
-    return buildSessionSyncCmd(session, this.boards);
-  }
-
-  buildSessionRemoveCommand(sid: string): DaemonCommand {
-    return buildSessionRemoveCmd(sid);
-  }
-
-  getEvents(): ActivityEvent[] {
-    return this.events.map((e) => ({ ...e }));
-  }
+  buildSessionSyncCommand(session: AgentSessionRecord): DaemonCommand { return buildSessionSyncCmd(session, this.boards); }
+  buildSessionRemoveCommand(sid: string): DaemonCommand { return buildSessionRemoveCmd(sid); }
+  getEvents(): ActivityEvent[] { return this.events.map((e) => ({ ...e })); }
 
   recordActivityEvent(input: ActivityEventInput): ActivityEvent {
     const eventRecord = {
@@ -165,17 +130,34 @@ export class SwarmStore {
   onSuperSeen(msg: SuperSeenMsg): SuperNodeRecord {
     const { type: _t, ...fields } = msg;
     const prev = this.superNodes.get(msg.mac);
+    const nowMs = this.now();
     const rec: SuperNodeRecord = {
       ...fields,
-      lastSeenMs: this.now(),
+      lastSeenMs: nowMs,
       online: true,
-      ...(prev?.identifyUntilMs && prev.identifyUntilMs > this.now()
+      ...(prev?.identifyUntilMs && prev.identifyUntilMs > nowMs
         ? { identifyUntilMs: prev.identifyUntilMs }
+        : {}),
+      ...(prev?.microMessage && prev.microMessage.expiresAtMs > nowMs
+        ? { microMessage: prev.microMessage }
         : {}),
     };
     this.superNodes.set(msg.mac, rec);
     this.emit({ kind: "boards" });
     return { ...rec };
+  }
+
+  sendMicroMessage(input: SendMicroMessageInput): MicroMessageResult | null {
+    return applyMicroMessage(
+      {
+        boards: this.boards,
+        superNodes: this.superNodes,
+        now: this.now,
+        recordEvent: (ev) => this.recordActivityEvent(ev) as MessageEventRecord,
+        emitBoards: () => this.emit({ kind: "boards" }),
+      },
+      input,
+    );
   }
 
   identifySuperNode(
@@ -239,6 +221,9 @@ export class SwarmStore {
         sleeping: msg.sleeping, rssi: msg.rssi, uptime: msg.uptime,
         lastSeenMs: nowMs, online: true,
       });
+      if (existing.microMessage && existing.microMessage.expiresAtMs <= nowMs) {
+        delete existing.microMessage;
+      }
       this.emit({ kind: "boards" });
       return;
     }

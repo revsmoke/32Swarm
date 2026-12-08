@@ -133,21 +133,18 @@ void handleDaemonLine(const char* line, uint32_t nowMs) {
         gEspNow.broadcastReliably(gNode.buildStateUpdatePacket(
             core::BROADCAST_MAC, 0, cmd.mood, cmd.hasLabel ? cmd.label : "",
             cmd.hasSubtext ? cmd.subtext : "", cmd.hasIdentify && cmd.identify, nowMs));
-    }
-}
-
-void pollUsbSerial(uint32_t nowMs) {
-    while (Serial.available() > 0) {
-        const int c = Serial.read();
-        if (c < 0 || c == '\r') continue;
-        if (c == '\n') {
-            gSerialBuf[gSerialLen] = '\0';
-            if (gSerialLen > 0) handleDaemonLine(gSerialBuf, nowMs);
-            gSerialLen = 0;
-        } else if (gSerialLen + 1 < SERIAL_LINE_MAX) {
-            gSerialBuf[gSerialLen++] = static_cast<char>(c);
-        } else {
-            gSerialLen = 0;
+    } else if (cmd.type == core::DaemonCmdType::MicroMessage) {
+        const uint8_t sec = core::clampMicroMsgSeconds(cmd.hasDurationMs ? cmd.durationMs : 8000u);
+        const char* title = cmd.hasLabel ? cmd.label : "MSG";
+        const core::SwarmMood mood = cmd.hasMood ? cmd.mood : core::SwarmMood::Done;
+        const bool isSelf = core::macEquals(cmd.mac, gNode.selfMac());
+        const bool isBcast = core::isBroadcastMac(cmd.mac);
+        if (isSelf || isBcast) gNode.triggerMicroMessage(title, cmd.subtext, static_cast<uint32_t>(sec) * 1000u, nowMs);
+        if (!isSelf || isBcast) {
+            gEspNow.broadcastReliably(gNode.buildMicroMessagePacket(cmd.mac, title, cmd.subtext, mood, sec, nowMs));
+            gLoraTx.enqueuePrebuilt(core::buildMicroMessageLoraPacket(
+                gNode.selfMac(), cmd.mac, title, cmd.subtext, mood, sec, gLoraTx.nextSeq()));
+            std::snprintf(gTicker, sizeof(gTicker), "MSG %s", title);
         }
     }
 }
@@ -168,6 +165,15 @@ void pollLora(uint32_t nowMs) {
             triggerIdentify(nowMs);
             Serial.printf("# LoRa RX identify target=%s rssi=%d snr=%.1f\n",
                           rx.packet.subtext, rx.rssi, static_cast<double>(rx.snr));
+        }
+        return;
+    }
+    if (type == core::LoraMsgType::MicroMessage) {
+        if (s3relay::isMicroMsgTargetedAtSelf(rx.packet.sid, gNode.selfMac())) {
+            const uint8_t sec = (rx.packet.slot == 0) ? 8u : rx.packet.slot;
+            gNode.triggerMicroMessage(rx.packet.label, rx.packet.subtext, static_cast<uint32_t>(sec) * 1000u, nowMs);
+            Serial.printf("# LoRa RX micro_msg title=%s rssi=%d snr=%.1f\n",
+                          rx.packet.label, rx.rssi, static_cast<double>(rx.snr));
         }
         return;
     }
@@ -225,7 +231,7 @@ void setup() {
 
 void loop() {
     const uint32_t nowMs = millis();
-    pollUsbSerial(nowMs);
+    s3relay::pollSerialLines(gSerialBuf, SERIAL_LINE_MAX, gSerialLen, handleDaemonLine, nowMs);
     s3relay::relayEspNowToSerial(gEspNow, gC3Peers, gNode.selfMac(), gNode.isConductor(), nowMs);
     pollLora(nowMs);
     if (gLoraTx.pump(gLora, nowMs)) gLedFlashUntilMs = nowMs + 80u;
@@ -238,7 +244,9 @@ void loop() {
     if ((nowMs - gLastBattMs) >= BATT_READ_MS) { gLastBattMs = nowMs; heltec::readBattery(gBattPct, gBattMv); }
 
     const core::ButtonEvent ev = gButton.update(heltec::isPrgButtonHigh(), nowMs);
-    if (ev != core::ButtonEvent::None && !gNode.isConductor()) {
+    if (ev == core::ButtonEvent::SingleClick && gNode.isMicroMessageActive(nowMs)) {
+        gNode.dismissMicroMessage();
+    } else if (ev != core::ButtonEvent::None && !gNode.isConductor()) {
         const auto out = gSessions.handleButton(ev);
         if (out.action != core::RemoteAction::None) {
             core::LoraSwarmPacket pkt{};
@@ -278,9 +286,12 @@ void loop() {
         }
     }
 
+    const bool msgActive = gNode.isMicroMessageActive(nowMs);
+    const bool msgBlip = msgActive && ((nowMs - gNode.microMsgStartMs()) < 1000u) &&
+                         (((nowMs - gNode.microMsgStartMs()) % 250u) < 120u);
     const bool ledOn = gIdentifyActive
                            ? (((nowMs / 100u) % 2u) == 0u)
-                           : ((gSessions.hasAlertSession() && ((nowMs % 700u) < 220u)) || (nowMs < gLedFlashUntilMs));
+                           : (msgBlip || (gSessions.hasAlertSession() && ((nowMs % 700u) < 220u)) || (nowMs < gLedFlashUntilMs));
     heltec::setWhiteLed(ledOn);
 
     if ((nowMs - gLastRenderMs) >= RENDER_MS) {
@@ -288,7 +299,8 @@ void loop() {
         SuperRenderStatus st{
             gNode.isConductor(), gNode.isConductor(), gWifi.isConnected(), gLora.isReady(),
             gC3Peers.activeCount(nowMs), gLora.txCount(), gLora.rxCount(),
-            gHasLoraLink, gLastLoraRssi, gLastLoraSnr, gBattPct, gIdentifyActive, gNode.selfMac(),
+            gHasLoraLink, gLastLoraRssi, gLastLoraSnr, gBattPct, gIdentifyActive, msgActive,
+            gNode.selfMac(), gNode.microMsgTitle(), gNode.microMsgText(),
             gTicker, (nowMs < gToastUntilMs) ? gToast : nullptr
         };
         gOled.render(gSessions, st, nowMs);

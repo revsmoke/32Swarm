@@ -10,8 +10,10 @@
 ### Dependencies
 | Package | Installed Version | Purpose |
 | :--- | :--- | :--- |
-| `serialport` | `13.0.0` | USB Serial communication with Conductor ESP32-C3 at 115200 baud |
+| `@modelcontextprotocol/sdk` | `1.32.2` | Official MCP TypeScript SDK (Streamable HTTP server/client + stdio server/client) |
+| `serialport` | `13.0.0` | USB Serial communication with Conductor ESP32-C3 / Heltec V4.3 at 115200 baud |
 | `ws` | `8.23.1` | WebSocket server (`/ws`) for real-time Web HUD state/event updates |
+| `zod` | `3.25.76` | Runtime schema validation for MCP tool inputs, outputs, and prompts |
 
 ### DevDependencies
 | Package | Installed Version | Purpose |

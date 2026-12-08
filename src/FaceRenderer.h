@@ -16,6 +16,7 @@ public:
 
 private:
     void drawIdentifyOverlay(const core::SwarmNodeState& state);
+    void drawMicroMessageOverlay(const core::SwarmNodeState& state);
     void drawLabelView(const core::SwarmNodeState& state);
     void drawFaceView(const core::SwarmNodeState& state, uint32_t nowMs, uint32_t syncAnimMs);
 

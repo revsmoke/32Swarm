@@ -8,12 +8,15 @@
     "dev": "tsx src/cli.ts",
     "start": "tsx src/cli.ts",
     "mock": "MOCK_SWARM=1 tsx src/cli.ts",
+    "mcp:stdio": "tsx src/mcp/stdioServer.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "serialport": "^13.0.0",
-    "ws": "^8.18.0"
+    "ws": "^8.18.0",
+    "zod": "^3.25.76"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

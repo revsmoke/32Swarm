@@ -114,4 +114,28 @@ inline void relayEspNowToSerial(EspNowBridge& espNow, C3PeerTracker& peers,
     }
 }
 
+inline void pollSerialLines(char* buf, size_t maxLen, size_t& curLen,
+                            void (*onLine)(const char*, uint32_t), uint32_t nowMs) {
+    while (Serial.available() > 0) {
+        const int c = Serial.read();
+        if (c < 0 || c == '\r') continue;
+        if (c == '\n') {
+            buf[curLen] = '\0';
+            if (curLen > 0) onLine(buf, nowMs);
+            curLen = 0;
+        } else if (curLen + 1 < maxLen) {
+            buf[curLen++] = static_cast<char>(c);
+        } else {
+            curLen = 0;
+        }
+    }
+}
+
+inline bool isMicroMsgTargetedAtSelf(const char* sid, const uint8_t selfMac[6]) {
+    if (!sid || sid[0] == '\0' || std::strcmp(sid, "ALL") == 0) return true;
+    char selfShort[5];
+    core::macToShortHex(selfMac, selfShort, sizeof(selfShort));
+    return std::strcmp(sid, selfShort) == 0;
+}
+
 } // namespace s3relay

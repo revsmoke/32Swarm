@@ -1,6 +1,8 @@
 import { computeLedIntensity, renderOledFace } from "./oled-renderer.js";
 import { renderSuperOled } from "./super-oled-renderer.js";
 import { initNetworkPanel } from "./network-panel.js";
+import { initMicroMessageBar } from "./message-bar.js";
+import { initMcpPanel } from "./mcp-panel.js";
 import {
   initSnippetPanel,
   renderActivityFeed,
@@ -324,6 +326,7 @@ function applySnapshot(snap) {
     },
   });
   renderActivityFeed(state.events, eventFeedEl, eventCountEl);
+  messageBar.syncBoards(state.boards);
 }
 
 function connectWebSocket() {
@@ -427,6 +430,8 @@ initSnippetPanel({
   snippetTabs: Array.from(document.querySelectorAll(".tab-btn[data-snippet]")),
 });
 initNetworkPanel();
+initMcpPanel();
+const messageBar = initMicroMessageBar();
 
 connectWebSocket();
 fetch("/api/boards")

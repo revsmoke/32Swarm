@@ -268,6 +268,29 @@ void test_wifi_scan_command_and_json_formatters(void) {
     TEST_ASSERT_EQUAL_STRING("{\"type\":\"wifi_scan_done\",\"count\":10}", buf);
 }
 
+void test_lora_micro_message_packet_builder_and_crc(void) {
+    const uint8_t srcMac[6] = {0x90, 0x70, 0x69, 0x84, 0xD9, 0x48};
+    const uint8_t dstMac[6] = {0x90, 0x70, 0x69, 0x83, 0x77, 0xA8};
+
+    LoraSwarmPacket bcast = buildMicroMessageLoraPacket(srcMac, BROADCAST_MAC, "Coffee", "Fresh pot ready!", SwarmMood::Done, 8, 99);
+    TEST_ASSERT_EQUAL_UINT32(68u, static_cast<uint32_t>(sizeof(LoraSwarmPacket)));
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(LoraMsgType::MicroMessage), bcast.type);
+    TEST_ASSERT_EQUAL_UINT8(8, bcast.slot);
+    TEST_ASSERT_EQUAL_STRING("ALL", bcast.sid);
+    TEST_ASSERT_EQUAL_STRING("Coffee", bcast.label);
+    TEST_ASSERT_EQUAL_STRING("Fresh pot ready!", bcast.subtext);
+    TEST_ASSERT_TRUE(validateLoraPacket(bcast));
+
+    LoraSwarmPacket targeted = buildMicroMessageLoraPacket(srcMac, dstMac, "", "Ping!", SwarmMood::NeedsInput, 0, 100);
+    TEST_ASSERT_EQUAL_STRING("77A8", targeted.sid);
+    TEST_ASSERT_EQUAL_STRING("MSG", targeted.label);
+    TEST_ASSERT_EQUAL_UINT8(8, targeted.slot);
+    TEST_ASSERT_TRUE(validateLoraPacket(targeted));
+
+    targeted.subtext[0] = 'X';
+    TEST_ASSERT_FALSE(validateLoraPacket(targeted));
+}
+
 int main(int argc, char** argv) {
     (void)argc;
     (void)argv;
@@ -279,6 +302,7 @@ int main(int argc, char** argv) {
     RUN_TEST(test_format_super_seen_and_remote_action_json);
     RUN_TEST(test_super_identify_command_and_lora_packet);
     RUN_TEST(test_wifi_scan_command_and_json_formatters);
+    RUN_TEST(test_lora_micro_message_packet_builder_and_crc);
 
     RUN_TEST(test_session_table_upsert_eviction_and_remove);
     RUN_TEST(test_session_table_auto_select_and_ui_navigation);

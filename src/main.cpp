@@ -118,6 +118,18 @@ void handleDaemonLine(const char* line, uint32_t nowMs) {
         broadcastStateReliably(upd);
         emitSelfBoardSeen(nowMs);
         gLastSelfSeenMs = nowMs;
+    } else if (cmd.type == core::DaemonCmdType::MicroMessage) {
+        const uint8_t sec = core::clampMicroMsgSeconds(cmd.hasDurationMs ? cmd.durationMs : 8000u);
+        const char* title = cmd.hasLabel ? cmd.label : "MSG";
+        const core::SwarmMood mood = cmd.hasMood ? cmd.mood : core::SwarmMood::Done;
+        const bool isSelf = core::macEquals(cmd.mac, gState.selfMac());
+        const bool isBcast = core::isBroadcastMac(cmd.mac);
+        if (isSelf || isBcast) {
+            gState.triggerMicroMessage(title, cmd.subtext, static_cast<uint32_t>(sec) * 1000u, nowMs);
+        }
+        if (!isSelf || isBcast) {
+            broadcastStateReliably(gState.buildMicroMessagePacket(cmd.mac, title, cmd.subtext, mood, sec, nowMs));
+        }
     }
 }
 
@@ -240,7 +252,11 @@ void loop() {
         gTransport.broadcastPacket(gState.buildHelloPacket(nowMs));
     }
 
-    board::updateMoodLed(gState.mood(), nowMs, gMoodChangedMs);
+    if (gState.isMicroMessageActive(nowMs) && (nowMs - gState.microMsgStartMs()) < 900u) {
+        board::setLed(((nowMs - gState.microMsgStartMs()) % 300u) < 120u);
+    } else {
+        board::updateMoodLed(gState.mood(), nowMs, gMoodChangedMs);
+    }
 
     if (needsRender || (nowMs - gLastRenderMs) >= RENDER_INTERVAL_MS) {
         gLastRenderMs = nowMs;

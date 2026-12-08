@@ -123,6 +123,10 @@ export function renderActivityFeed(events, eventFeedEl, eventCountEl) {
       const act = typeof ev.action === "string" ? ev.action.toUpperCase() : "ACT";
       pillSpan.textContent = `LORA ${act}`;
       mainSpan.textContent = `${ev.label ?? ""} · ${ev.detail ?? act} (${ev.rssi ?? 0} dBm / ${ev.snr ?? 0} dB)`;
+    } else if (ev.kind === "message") {
+      pillSpan.classList.add("msg");
+      pillSpan.textContent = "MSG";
+      mainSpan.textContent = `${ev.target ?? "all"} · ${ev.title ?? "MSG"}: ${ev.text ?? ""}`;
     } else {
       const detail =
         ev.gesture === "double"

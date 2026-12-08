@@ -99,7 +99,7 @@ bool validateLoraPacket(const LoraSwarmPacket& pkt) {
     if (pkt.magic[0] != LORA_MAGIC_0 || pkt.magic[1] != LORA_MAGIC_1) return false;
     if (pkt.version != LORA_PROTOCOL_VERSION) return false;
     if (pkt.type < static_cast<uint8_t>(LoraMsgType::SessionSync) ||
-        pkt.type > static_cast<uint8_t>(LoraMsgType::SuperIdentify)) {
+        pkt.type > static_cast<uint8_t>(LoraMsgType::MicroMessage)) {
         return false;
     }
     if (pkt.mood >= static_cast<uint8_t>(SwarmMood::Count)) return false;
@@ -119,6 +119,31 @@ LoraSwarmPacket buildSuperIdentifyLoraPacket(const uint8_t srcMac[6],
         std::memcpy(pkt.srcMac, srcMac, 6);
     }
     macToString(targetMac ? targetMac : BROADCAST_MAC, pkt.subtext, sizeof(pkt.subtext));
+    finalizeLoraPacket(pkt);
+    return pkt;
+}
+
+LoraSwarmPacket buildMicroMessageLoraPacket(const uint8_t srcMac[6],
+                                            const uint8_t* targetMacOrNull,
+                                            const char* title, const char* text,
+                                            SwarmMood mood, uint8_t durationSec,
+                                            uint16_t seq) {
+    LoraSwarmPacket pkt{};
+    pkt.type = static_cast<uint8_t>(LoraMsgType::MicroMessage);
+    pkt.seq = seq;
+    if (srcMac) {
+        std::memcpy(pkt.srcMac, srcMac, 6);
+    }
+    const uint8_t clamped = (durationSec == 0) ? 8u : ((durationSec < 2u) ? 2u : ((durationSec > 30u) ? 30u : durationSec));
+    pkt.slot = clamped;
+    pkt.mood = static_cast<uint8_t>(mood);
+    if (!targetMacOrNull || isBroadcastMac(targetMacOrNull)) {
+        copyCString("ALL", pkt.sid, sizeof(pkt.sid));
+    } else {
+        macToShortHex(targetMacOrNull, pkt.sid, sizeof(pkt.sid));
+    }
+    copyCString((title && title[0] != '\0') ? title : "MSG", pkt.label, sizeof(pkt.label));
+    copyCString(text ? text : "", pkt.subtext, sizeof(pkt.subtext));
     finalizeLoraPacket(pkt);
     return pkt;
 }

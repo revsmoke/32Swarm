@@ -284,12 +284,45 @@ function drawSuperSatellite(ctx, node, sessions, nowMs) {
   ctx.fillText("1x:Next 2x:ACK Hold:Act", 3, 55);
 }
 
+function drawSuperMicroMessage(ctx, msg, nowMs) {
+  const fg = fgFor(msg.mood || "coding");
+  ctx.fillStyle = BG;
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = fg;
+  ctx.fillRect(0, 0, W, 13);
+
+  ctx.fillStyle = BG;
+  ctx.font = "bold 9px ui-monospace, Menlo, monospace";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  ctx.fillText((msg.title || "MSG").slice(0, 15), 4, 2);
+
+  const remSec = Math.max(1, Math.ceil((msg.expiresAtMs - nowMs) / 1000));
+  ctx.textAlign = "right";
+  ctx.fillText(`${remSec}s`, W - 4, 2);
+
+  ctx.fillStyle = fg;
+  ctx.font = "9px ui-monospace, Menlo, monospace";
+  ctx.textAlign = "left";
+  const text = String(msg.text || "");
+  for (let i = 0; i < 3; i++) {
+    const slice = text.slice(i * 19, (i + 1) * 19).trim();
+    if (!slice) break;
+    ctx.fillText(slice, 4, 18 + i * 13);
+  }
+}
+
 export function renderSuperOled(canvas, node, boards, virtualSessions, nowMs, identifyActive) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
 
   if (identifyActive) {
     drawIdentifyScreen(ctx, node, nowMs);
+    return;
+  }
+
+  if (node.microMessage && node.microMessage.expiresAtMs > nowMs) {
+    drawSuperMicroMessage(ctx, node.microMessage, nowMs);
     return;
   }
 

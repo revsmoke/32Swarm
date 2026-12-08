@@ -204,7 +204,8 @@ export class SerialConductorTransport implements Transport {
       const dropIdx = this.txQueue.findIndex(
         (item) =>
           !(item.type === "set_board" && item.identify) &&
-          item.type !== "super_identify",
+          item.type !== "super_identify" &&
+          item.type !== "micro_message",
       );
       this.txQueue.splice(dropIdx === -1 ? 0 : dropIdx, 1);
     }

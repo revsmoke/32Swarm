@@ -1,0 +1,133 @@
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { z } from "zod";
+import { SWARM_MOODS } from "../protocol.js";
+
+const BASE_URL = (process.env.SWARM_URL ?? process.env.SWARM_FACES_URL ?? "http://127.0.0.1:4242").replace(/\/+$/, "");
+const MoodEnum = z.enum(SWARM_MOODS);
+const AnyObj = z.record(z.unknown());
+
+async function daemonFetch(path: string, method = "GET", body?: unknown): Promise<Record<string, unknown>> {
+  const res = await fetch(`${BASE_URL}${path}`, {
+    method,
+    headers: body !== undefined ? { "Content-Type": "application/json" } : {},
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const text = await res.text();
+  try {
+    return JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    return { ok: res.ok, status: res.status, text };
+  }
+}
+
+async function callDaemonMcp(method: string, params: Record<string, unknown>) {
+  const res = await fetch(`${BASE_URL}/mcp`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  });
+  const raw = await res.text();
+  const dataLine = raw
+    .split(/\r?\n/)
+    .find((l) => l.startsWith("data: "));
+  const parsed = JSON.parse(dataLine ? dataLine.slice(6) : raw) as {
+    result?: Record<string, unknown>;
+    error?: { message?: string };
+  };
+  if (parsed.error) throw new Error(parsed.error.message || "MCP call failed");
+  return parsed.result ?? {};
+}
+
+function asToolRes(data: Record<string, unknown>) {
+  return {
+    content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }],
+    structuredContent: data,
+  };
+}
+
+const server = new McpServer({ name: "32swarm-stdio", version: "1.0.0" });
+
+server.registerTool(
+  "swarm_get_status",
+  {
+    title: "Get 32Swarm Status",
+    description: "Returns live boards, super-nodes, virtual sessions, events, and transport status from the running 32Swarm daemon.",
+    inputSchema: {},
+    outputSchema: AnyObj,
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  async () => asToolRes(await daemonFetch("/api/boards")),
+);
+
+server.registerTool(
+  "swarm_diagnose_system",
+  {
+    title: "Diagnose 32Swarm System",
+    description: "Runs full live 32Swarm diagnostics via the running daemon.",
+    inputSchema: {},
+    outputSchema: AnyObj,
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  async () => {
+    const r = await callDaemonMcp("tools/call", { name: "swarm_diagnose_system", arguments: {} });
+    const sc = (r.structuredContent as Record<string, unknown>) ?? r;
+    return asToolRes(sc);
+  },
+);
+
+server.registerTool(
+  "swarm_send_micro_message",
+  {
+    title: "Send Micro-Message to OLEDs",
+    description: "Beams a timed micro-message popup to your physical OLED boards and Super-Nodes.",
+    inputSchema: {
+      target: z.union([z.string(), z.number()]).optional(),
+      title: z.string().max(15).optional(),
+      text: z.string().min(1).max(60),
+      mood: MoodEnum.optional(),
+      durationMs: z.number().int().min(1500).max(30000).optional(),
+    },
+    outputSchema: AnyObj,
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  async (args) => asToolRes(await daemonFetch("/api/boards/message", "POST", args)),
+);
+
+server.registerTool(
+  "swarm_broadcast_mood",
+  {
+    title: "Broadcast Mood to All Boards",
+    description: "Sets mood across all physical 32Swarm OLED boards.",
+    inputSchema: {
+      mood: MoodEnum,
+      label: z.string().max(15).optional(),
+      subtext: z.string().max(19).optional(),
+    },
+    outputSchema: AnyObj,
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  async (args) => asToolRes(await daemonFetch("/api/swarm/broadcast", "POST", args)),
+);
+
+server.registerTool(
+  "swarm_wifi_scan",
+  {
+    title: "Scan 2.4 GHz Wi-Fi via ESP32",
+    description: "Triggers a live 2.4 GHz Wi-Fi scan on the Heltec V4.3 Super-Conductor.",
+    inputSchema: {},
+    outputSchema: AnyObj,
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  async () => asToolRes(await daemonFetch("/api/network/scan", "POST", {})),
+);
+
+server.registerResource("status", "swarm://status", { title: "Live 32Swarm Status", mimeType: "application/json" }, async (uri) => ({
+  contents: [{ uri: uri.href, mimeType: "application/json", text: JSON.stringify(await daemonFetch("/api/boards"), null, 2) }],
+}));
+
+const transport = new StdioServerTransport();
+await server.connect(transport);

@@ -23,6 +23,13 @@ export const MAX_LABEL_LEN = 15;
 export const MAX_SUBTEXT_LEN = 19;
 export const MAX_WIRE_SID_LEN = 12;
 
+export interface MicroMessageState {
+  title: string;
+  text: string;
+  mood?: SwarmMood;
+  expiresAtMs: number;
+}
+
 export interface BoardRecord {
   mac: string;
   role: BoardRole;
@@ -38,6 +45,7 @@ export interface BoardRecord {
   online: boolean;
   identifyUntilMs?: number;
   sessionId?: string;
+  microMessage?: MicroMessageState;
 }
 
 export interface AgentSessionRecord {
@@ -62,6 +70,7 @@ export interface SuperNodeRecord {
   lastSeenMs: number;
   online: boolean;
   identifyUntilMs?: number;
+  microMessage?: MicroMessageState;
 }
 
 export interface ButtonEventRecord {
@@ -116,17 +125,31 @@ export interface LoraEventRecord {
   timestampMs: number;
 }
 
+export interface MessageEventRecord {
+  id: string;
+  kind: "message";
+  mac: string;
+  slot: number;
+  target: string;
+  title: string;
+  text: string;
+  durationMs: number;
+  timestampMs: number;
+}
+
 export type ActivityEvent =
   | ButtonEventRecord
   | HookEventRecord
   | AgentEventRecord
-  | LoraEventRecord;
+  | LoraEventRecord
+  | MessageEventRecord;
 
 export type ActivityEventInput =
   | Omit<ButtonEventRecord, "id" | "timestampMs">
   | Omit<HookEventRecord, "id" | "timestampMs">
   | Omit<AgentEventRecord, "id" | "timestampMs">
-  | Omit<LoraEventRecord, "id" | "timestampMs">;
+  | Omit<LoraEventRecord, "id" | "timestampMs">
+  | Omit<MessageEventRecord, "id" | "timestampMs">;
 
 export type DaemonCommand =
   | { type: "conductor_hello"; tick: number }
@@ -152,7 +175,15 @@ export type DaemonCommand =
   | { type: "session_remove"; sid: string }
   | { type: "super_identify"; mac: string }
   | { type: "wifi_config"; ssid: string; pass: string; url: string; token: string }
-  | { type: "wifi_scan" };
+  | { type: "wifi_scan" }
+  | {
+      type: "micro_message";
+      mac: string;
+      title: string;
+      text: string;
+      mood?: SwarmMood;
+      durationMs: number;
+    };
 
 export type ConductorMessage =
   | {
@@ -292,6 +323,19 @@ export function serializeDaemonCommand(command: DaemonCommand): string {
       })}\n`;
     case "wifi_scan":
       return `${JSON.stringify({ type: "wifi_scan" })}\n`;
+    case "micro_message": {
+      const mac = normalizeMac(command.mac) ?? command.mac.trim().toUpperCase();
+      const durationMs = Math.max(1500, Math.min(30000, Math.floor(command.durationMs || 8000)));
+      const payload: Record<string, unknown> = {
+        type: "micro_message",
+        mac,
+        title: sanitizeAscii(command.title || "MSG", MAX_LABEL_LEN) || "MSG",
+        text: sanitizeAscii(command.text, MAX_SUBTEXT_LEN),
+        durationMs,
+      };
+      if (command.mood) payload.mood = command.mood;
+      return `${JSON.stringify(payload)}\n`;
+    }
   }
 }
 
