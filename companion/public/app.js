@@ -90,9 +90,17 @@ function renderStatusHeader() {
   demoToggleBtn.textContent = state.demoRunning ? "Stop Demo" : "Start Demo";
 
   connBadgeEl.classList.remove("status-online", "status-warn", "status-offline");
+  const isFailover =
+    state.transport.connected &&
+    Boolean(state.preferredConductorMac) &&
+    (state.transport.connectedReason === "super_fallback" ||
+      state.transport.connectedReason === "auto_first");
   if (!state.wsConnected) {
     connBadgeEl.classList.add("status-offline");
     connTextEl.textContent = "Daemon Disconnected";
+  } else if (isFailover) {
+    connBadgeEl.classList.add("status-warn");
+    connTextEl.textContent = `Failover · ${state.transport.port} (waiting ${state.preferredConductorMac.slice(-5)})`;
   } else if (state.transport.connected) {
     connBadgeEl.classList.add("status-online");
     const modeLabel = state.transport.mode === "mock" ? "MOCK SWARM" : state.transport.port;

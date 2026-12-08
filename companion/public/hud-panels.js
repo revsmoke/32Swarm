@@ -197,10 +197,14 @@ export function syncSuperNodeCards({
 
     const isCnd = node.role === "super_conductor";
     const isPrimary = Boolean(preferredConductorMac && node.mac === preferredConductorMac);
+    const isFailover = Boolean(isCnd && node.online && preferredConductorMac && !isPrimary);
     entry.el.classList.toggle("offline", !node.online);
     entry.badge.classList.toggle("super-cnd", isCnd);
     entry.badge.textContent = isCnd ? "SUPER-CND" : "SUPER-SAT";
     entry.primaryBadge.hidden = !isPrimary;
+    entry.primaryBadge.textContent = node.online ? "★ PRIMARY" : "★ PRIMARY · OFFLINE";
+    entry.primaryBadge.classList.toggle("offline", !node.online);
+    entry.failoverBadge.hidden = !isFailover;
     entry.macSpan.textContent = node.mac.slice(-5);
     entry.dot.classList.toggle("online", Boolean(node.online));
 
@@ -231,9 +235,13 @@ function createSuperCard(node, onIdentify, onSetPrimary) {
   primaryBadge.className = "primary-badge";
   primaryBadge.textContent = "★ PRIMARY";
   primaryBadge.hidden = true;
+  const failoverBadge = document.createElement("span");
+  failoverBadge.className = "failover-badge";
+  failoverBadge.textContent = "ACTIVE FAILOVER";
+  failoverBadge.hidden = true;
   const macSpan = document.createElement("span");
   macSpan.className = "mono-meta";
-  idGroup.append(badge, primaryBadge, macSpan);
+  idGroup.append(badge, primaryBadge, failoverBadge, macSpan);
 
   const dot = document.createElement("span");
   dot.className = "online-dot";
@@ -300,6 +308,7 @@ function createSuperCard(node, onIdentify, onSetPrimary) {
     el: card,
     badge,
     primaryBadge,
+    failoverBadge,
     primaryBtn,
     macSpan,
     dot,

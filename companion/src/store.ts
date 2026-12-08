@@ -102,17 +102,15 @@ export class SwarmStore {
     const cutoff = this.now() - timeoutMs;
     let changed = false;
     for (const board of this.boards.values()) {
-      const shouldBeOnline = board.lastSeenMs >= cutoff;
-      if (board.online !== shouldBeOnline) {
-        board.online = shouldBeOnline;
+      if (board.online && board.lastSeenMs < cutoff) {
+        board.online = false;
         changed = true;
       }
     }
-    const superCutoff = this.now() - Math.max(timeoutMs, 30000);
+    const superCutoff = this.now() - Math.max(timeoutMs, 14000);
     for (const node of this.superNodes.values()) {
-      const shouldBeOnline = node.lastSeenMs >= superCutoff;
-      if (node.online !== shouldBeOnline) {
-        node.online = shouldBeOnline;
+      if (node.online && node.lastSeenMs < superCutoff) {
+        node.online = false;
         changed = true;
       }
     }
@@ -131,6 +129,13 @@ export class SwarmStore {
     const { type: _t, ...fields } = msg;
     const prev = this.superNodes.get(msg.mac);
     const nowMs = this.now();
+    if (msg.role === "super_conductor") {
+      for (const other of this.superNodes.values()) {
+        if (other.mac !== msg.mac && other.role === "super_conductor" && other.online) {
+          other.online = false;
+        }
+      }
+    }
     const rec: SuperNodeRecord = {
       ...fields,
       lastSeenMs: nowMs,
