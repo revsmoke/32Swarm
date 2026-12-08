@@ -21,7 +21,7 @@ function notifyMacPing(ev: LoraEventRecord): void {
     "osascript",
     [
       "-e",
-      'on run argv\ndisplay notification (item 1 of argv) with title "Swarm Faces"\nend run',
+      'on run argv\ndisplay notification (item 1 of argv) with title "32Swarm"\nend run',
       "--",
       msg,
     ],
@@ -62,14 +62,14 @@ transport.onMessage((msg) => {
 const { url } = await server.start();
 const authLabel = authToken ? ", remote Bearer auth ON" : "";
 console.log(
-  `[swarm-faces] Companion HUD running at ${url} (${useMock ? "MOCK 4-board swarm" : `serial ${serialPort}`}${authLabel})`,
+  `[32swarm] Companion HUD running at ${url} (${useMock ? "MOCK 4-board swarm" : `serial ${serialPort}`}${authLabel})`,
 );
 
 let shuttingDown = false;
 async function shutdown(signal: string): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
-  console.log(`\n[swarm-faces] Received ${signal}, shutting down...`);
+  console.log(`\n[32swarm] Received ${signal}, shutting down...`);
   await server.close();
   process.exit(0);
 }

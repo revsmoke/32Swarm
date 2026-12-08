@@ -1,4 +1,4 @@
-# Swarm Faces Tri-Radio Super-Node Wire Contract (`v2` — LoRa 915 MHz + Wi-Fi/Tailscale + ESP-NOW)
+# 32Swarm Tri-Radio Super-Node Wire Contract (`v2` — LoRa 915 MHz + Wi-Fi/Tailscale + ESP-NOW)
 
 Extends `PROTOCOL.md` (`v1` C3 ESP-NOW packets remain 100% backward-compatible!).
 

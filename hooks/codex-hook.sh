@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# OpenAI Codex CLI & Codex Desktop hook -> Swarm Faces Companion Daemon
+# OpenAI Codex CLI & Codex Desktop hook -> 32Swarm Companion Daemon
 # Strictly fail-open: uses explicit /usr/bin/curl (launchd-safe), prints zero stdout, always exits 0.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

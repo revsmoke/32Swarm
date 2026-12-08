@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Claude Code hook bridge -> Swarm Faces Companion Daemon
+# Claude Code hook bridge -> 32Swarm Companion Daemon
 # Reads Claude Code hook JSON from stdin and forwards to /api/hooks/claude.
 # Strictly fail-open (always exits 0) so Claude Code never hangs if daemon is offline.
 

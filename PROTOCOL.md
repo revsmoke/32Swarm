@@ -1,4 +1,4 @@
-# Swarm Faces Wire Protocol Contract (`v1`)
+# 32Swarm Wire Protocol Contract (`v1`)
 
 Canonical contract shared by the ESP32-C3 unified firmware (`lib/core/` + `src/`) and the Mac Companion Daemon + Web HUD (`companion/`).
 

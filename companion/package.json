@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Mac Companion Daemon and Web HUD for ESP32-C3 OLED Swarm Faces",
+  "description": "32Swarm Companion Daemon and Web HUD for ESP32 OLED Swarm Faces & Super-Nodes",
   "scripts": {
     "dev": "tsx src/cli.ts",
     "start": "tsx src/cli.ts",

@@ -15,7 +15,7 @@ export function resyncSwarmStateToConductor(
   portLabel: string,
   logger?: (line: string) => void,
 ): void {
-  logger?.(`[swarm-faces] [transport] Conductor active on ${portLabel} — resyncing swarm state`);
+  logger?.(`[32swarm] [transport] Conductor active on ${portLabel} — resyncing swarm state`);
   for (const b of store.getBoards()) {
     if (b.mood !== "idle" || b.label !== "") {
       dispatch({

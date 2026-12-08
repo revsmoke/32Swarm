@@ -97,18 +97,18 @@ export function formatActivityLog(ev: ActivityEvent): string {
   if (ev.kind === "hook") {
     const sub = ev.subtext ? ` (${ev.subtext})` : "";
     const ses = ev.sessionId ? ` ses=${ev.sessionId.slice(-10)}` : "";
-    return `[swarm-faces] [hook] ${slotTag} ${ev.label} ${ev.hookEvent} -> ${ev.mood}${sub}${ses}`;
+    return `[32swarm] [hook] ${slotTag} ${ev.label} ${ev.hookEvent} -> ${ev.mood}${sub}${ses}`;
   }
   if (ev.kind === "agent") {
     const sub = ev.subtext ? ` (${ev.subtext})` : "";
     const ses = ev.sessionId ? ` ses=${ev.sessionId.slice(-10)}` : "";
-    return `[swarm-faces] [agent] ${slotTag} ${ev.label} -> ${ev.mood}${sub}${ses}`;
+    return `[32swarm] [agent] ${slotTag} ${ev.label} -> ${ev.mood}${sub}${ses}`;
   }
   if (ev.kind === "lora") {
-    return `[swarm-faces] [lora] ${ev.mac} ${ev.action} -> ${ev.label} (rssi=${ev.rssi}, snr=${ev.snr})`;
+    return `[32swarm] [lora] ${ev.mac} ${ev.action} -> ${ev.label} (rssi=${ev.rssi}, snr=${ev.snr})`;
   }
   if (ev.kind === "message") {
-    return `[swarm-faces] [msg] ${ev.target} ${ev.title}: ${ev.text} (${ev.durationMs}ms)`;
+    return `[32swarm] [msg] ${ev.target} ${ev.title}: ${ev.text} (${ev.durationMs}ms)`;
   }
   const detail =
     ev.gesture === "double"
@@ -122,5 +122,5 @@ export function formatActivityLog(ev: ActivityEvent): string {
         : ev.showingLabel
           ? " (label)"
           : " (face)";
-  return `[swarm-faces] [button] ${slotTag} ${ev.label} ${ev.gesture}${detail}`;
+  return `[32swarm] [button] ${slotTag} ${ev.label} ${ev.gesture}${detail}`;
 }

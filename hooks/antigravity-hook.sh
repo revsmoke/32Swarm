@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Antigravity / general agent hook wrapper -> Swarm Faces Companion Daemon
+# Antigravity / general agent hook wrapper -> 32Swarm Companion Daemon
 # Usage: ./hooks/antigravity-hook.sh <state> [agent] [subtext] [sessionId]
 # Strictly fail-open (always exits 0).
 

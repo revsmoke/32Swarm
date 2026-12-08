@@ -80,7 +80,7 @@ export async function handleBoardRoute(
       return true;
     }
     logger?.(
-      `[swarm-faces] [swap] #${result.boardA.slot} (${result.boardA.label || "-"}) <-> #${result.boardB.slot} (${result.boardB.label || "-"})`,
+      `[32swarm] [swap] #${result.boardA.slot} (${result.boardA.label || "-"}) <-> #${result.boardB.slot} (${result.boardB.label || "-"})`,
     );
     for (const cmd of result.commands) transport.send(cmd);
     for (const b of [result.boardA, result.boardB]) {
@@ -105,7 +105,7 @@ export async function handleBoardRoute(
       return true;
     }
     logger?.(
-      `[swarm-faces] [assign] ses=${body.sessionId.slice(-10)} -> #${result.board.slot} (${result.board.label})`,
+      `[32swarm] [assign] ses=${body.sessionId.slice(-10)} -> #${result.board.slot} (${result.board.label})`,
     );
     for (const cmd of result.commands) transport.send(cmd);
     const promoted = store.getSession(body.sessionId);

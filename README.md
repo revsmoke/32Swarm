@@ -24,6 +24,11 @@ You can start with just **one** tiny ESP32-C3 OLED board (or even **zero** board
 - Flash **every** ESP32-C3 board with `esp32c3_oled`. Whichever board is plugged into your computer automatically promotes itself to **Conductor**; the rest boot as wireless **Satellites**.
 - Flash **every** Heltec V4.3 board with `heltec_v4_super`. Plug one into USB and it becomes your **Tri-Radio Super-Conductor**; run the other on battery/USB power and it becomes your **Pocket Super-Satellite Command Deck**.
 
+**32Swarm Terminology (Quick Cheat Sheet):**
+- **32Swarm** — The whole platform: firmware, Companion Daemon, Mission Control HUD, hooks, and MCP.
+- **Swarm Face** — Any board with an OLED (or any kind of) display — our `0.42"` ESP32-C3 OLEDs, Heltec V4.3 `0.96"` Super-Nodes, and Virtual Overflow Swarm Faces in the HUD.
+- **Swarm Tool** / **Swarm Sensor** *(planned for future hardware)* — Any headless board *without* a display, such as relays, actuators, audio buzzers, or environmental sensors.
+
 ---
 
 ## 2. How Everything Talks

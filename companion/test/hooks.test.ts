@@ -113,7 +113,7 @@ describe("hooks CLI and scripts integration", () => {
 
     const statusRes = await runCmd(SWARM_FACE, ["status"], { env });
     expect(statusRes.status).toBe(0);
-    expect(statusRes.stdout).toContain("Swarm Faces (4 boards");
+    expect(statusRes.stdout).toContain("32Swarm (4 Swarm Faces");
 
     // 6. claude-hook.sh via stdin JSON
     const claudeRes = await runCmd(CLAUDE_HOOK, [], {
@@ -224,7 +224,7 @@ describe("hooks CLI and scripts integration", () => {
       // Initially enabled
       const st0 = await runCmd(SWARM_FACE, ["hooks", "status"], { env });
       expect(st0.status).toBe(0);
-      expect(st0.stdout.toLowerCase()).toContain("enabled");
+      expect(st0.stdout).toContain("32Swarm hooks: enabled");
 
       // Turn hooks off -> creates sentinel
       const offRes = await runCmd(SWARM_FACE, ["hooks", "off"], { env });

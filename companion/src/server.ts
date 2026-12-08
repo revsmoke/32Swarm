@@ -253,7 +253,7 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
           setPreferredConductorMac: (mac) => networkAdmin.setPreferredConductorMac(mac),
           recheckPreferredNow: () => transport.recheckPreferredNow?.(),
           onPrimaryChanged: (mac) => {
-            logger?.(`[swarm-faces] [transport] Primary SUPER-CND set to ${mac}`);
+            logger?.(`[32swarm] [transport] Primary SUPER-CND set to ${mac}`);
             broadcastSnapshot();
           },
           isUsbConnectedToPreferred: () => Boolean(transport.isUsbConnectedToPreferred?.()),

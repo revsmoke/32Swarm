@@ -9,7 +9,7 @@ BASE_URL="${BASE_URL%/}"
 
 show_help() {
   cat <<'EOF'
-swarm-face - Control ESP32-C3 OLED Swarm Faces from the terminal
+swarm-face - Control 32Swarm OLED Swarm Faces from the terminal
 
 Usage:
   swarm-face set <agent> <mood> [subtext] [--slot N] [--session ID]
@@ -235,17 +235,17 @@ cmd_hooks() {
     off)
       mkdir -p "$(dirname "$DISABLE_FILE")"
       : > "$DISABLE_FILE"
-      echo "Swarm Faces hooks: disabled ($DISABLE_FILE)"
+      echo "32Swarm hooks: disabled ($DISABLE_FILE)"
       ;;
     on)
       rm -f "$DISABLE_FILE"
-      echo "Swarm Faces hooks: enabled"
+      echo "32Swarm hooks: enabled"
       ;;
     status)
       if [[ -f "$DISABLE_FILE" ]]; then
-        echo "Swarm Faces hooks: disabled ($DISABLE_FILE)"
+        echo "32Swarm hooks: disabled ($DISABLE_FILE)"
       else
-        echo "Swarm Faces hooks: enabled"
+        echo "32Swarm hooks: enabled"
       fi
       ;;
     *)
@@ -277,7 +277,7 @@ cmd_status() {
       const d = JSON.parse(require("fs").readFileSync(0, "utf8"));
       const boards = d.boards || [];
       const mode = d.transport ? `${d.transport.mode}:${d.transport.port}` : "unknown";
-      console.log(`Swarm Faces (${boards.length} boards, transport=${mode}, demo=${d.demoRunning ? "on" : "off"})`);
+      console.log(`32Swarm (${boards.length} Swarm Faces, transport=${mode}, demo=${d.demoRunning ? "on" : "off"})`);
       if (!boards.length) process.exit(0);
       console.log("SLOT  ROLE       MAC                MOOD         LABEL           SESSION      SUBTEXT");
       for (const b of boards) {

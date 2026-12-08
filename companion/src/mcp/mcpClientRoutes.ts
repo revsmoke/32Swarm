@@ -93,7 +93,7 @@ export async function handleMcpClientRoute(
           ? { env: body.env as Record<string, string> }
           : {}),
       });
-      ctx.logger?.(`[swarm-faces] [mcp-client] added ${server.name} (${server.transport})`);
+      ctx.logger?.(`[32swarm] [mcp-client] added ${server.name} (${server.transport})`);
       sendJson(req, res, 201, { ok: true, server });
     } catch (err) {
       sendJson(req, res, 400, { error: err instanceof Error ? err.message : "Invalid MCP server" });
@@ -134,7 +134,7 @@ export async function handleMcpClientRoute(
     try {
       if (action === "connect") {
         const server = await ctx.mcpClients.connect(id);
-        ctx.logger?.(`[swarm-faces] [mcp-client] connected ${server.name} (${server.tools.length} tools)`);
+        ctx.logger?.(`[32swarm] [mcp-client] connected ${server.name} (${server.tools.length} tools)`);
         sendJson(req, res, 200, { ok: true, server });
         return true;
       }

@@ -1,4 +1,4 @@
-# Swarm Faces — Wi-Fi & Tailscale Funnel Remote Connectivity Guide
+# 32Swarm — Wi-Fi & Tailscale Funnel Remote Connectivity Guide
 
 Connect your **Heltec V4.3 Tri-Radio Super-Nodes** (Super-Conductor / Pocket Super-Satellite) and **`0.42"` ESP32-C3 Desk Faces** to the Mac Companion Daemon over local Wi-Fi or from anywhere on Earth via **Tailscale Funnel**, without hardcoding credentials in firmware.
 
@@ -6,7 +6,7 @@ Connect your **Heltec V4.3 Tri-Radio Super-Nodes** (Super-Conductor / Pocket Sup
 
 The official Tailscale daemon (`tailscaled`) is written in Go and requires tens of megabytes of RAM plus a full OS network stack (`tun`/`netstack`), far exceeding the ESP32-S3's SRAM (~512 KB internal + PSRAM) and FreeRTOS lwIP stack.
 
-Instead, Swarm Faces uses two clean, zero-maintenance architectures where your **Mac** handles Tailscale encryption and the ESP32 uses native lightweight HTTPS/HTTP (`WiFiClientSecure` / `HTTPClient`) + 915 MHz LoRa:
+Instead, 32Swarm uses two clean, zero-maintenance architectures where your **Mac** handles Tailscale encryption and the ESP32 uses native lightweight HTTPS/HTTP (`WiFiClientSecure` / `HTTPClient`) + 915 MHz LoRa:
 
 ---
 

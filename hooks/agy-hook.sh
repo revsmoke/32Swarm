@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Antigravity native lifecycle hook bridge -> Swarm Faces Companion Daemon
+# Antigravity native lifecycle hook bridge -> 32Swarm Companion Daemon
 # Reads Antigravity protojson from stdin and forwards to /api/hooks/antigravity.
 # Strictly fail-open: ALWAYS prints '{}' on stdout and ALWAYS exits 0.
 

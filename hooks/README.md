@@ -1,6 +1,6 @@
-# Swarm Faces CLI & AI Agent Hooks
+# 32Swarm CLI & AI Agent Hooks
 
-Repo-local CLI and lifecycle hooks for driving the 4-board ESP32-C3 OLED Swarm Faces from terminal workflows, Claude Code, and Antigravity.
+Repo-local CLI and lifecycle hooks for driving 32Swarm ESP32-C3 OLED Swarm Faces from terminal workflows, Claude Code, Antigravity, and OpenAI Codex.
 
 ## 1. Quick Test with `swarm-face`
 

@@ -47,12 +47,16 @@ sleep 0.6
 
 echo "[hud-e2e] Verifying 4 board cards and 4 OLED canvases..."
 CHECK_INITIAL=$(playwright-cli -s="$SESSION" eval "() => ({
+  title: document.title,
+  h1: document.querySelector('h1')?.textContent?.trim(),
   cards: document.querySelectorAll('.board-card').length,
   canvases: document.querySelectorAll('.board-card canvas.oled-canvas').length,
   canvasDims: Array.from(document.querySelectorAll('.board-card canvas.oled-canvas')).map(c => c.width + 'x' + c.height),
   connText: document.getElementById('connection-text')?.textContent?.trim()
 })")
 echo "$CHECK_INITIAL"
+echo "$CHECK_INITIAL" | grep -q '"title": "32Swarm — Mission Control"'
+echo "$CHECK_INITIAL" | grep -q '"h1": "32Swarm"'
 echo "$CHECK_INITIAL" | grep -q '"cards": 4'
 echo "$CHECK_INITIAL" | grep -q '"canvases": 4'
 echo "$CHECK_INITIAL" | grep -q '72x40'

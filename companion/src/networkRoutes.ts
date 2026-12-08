@@ -148,7 +148,7 @@ export async function handleNetworkRoute(
       transportStatus.connected,
     );
     ctx.logger?.(
-      `[swarm-faces] [network] 2.4GHz Wi-Fi scan finished (${wifi.espScanCount} AP(s) heard by ESP32)`,
+      `[32swarm] [network] 2.4GHz Wi-Fi scan finished (${wifi.espScanCount} AP(s) heard by ESP32)`,
     );
     sendJson(req, res, 200, { ok: true, wifi });
     return true;
@@ -180,7 +180,7 @@ export async function handleNetworkRoute(
         : {}),
     });
     ctx.logger?.(
-      `[swarm-faces] [network] saved config (ssid=${config.ssid || "-"}, hasPass=${config.hasPassword}, hasToken=${config.hasToken})`,
+      `[32swarm] [network] saved config (ssid=${config.ssid || "-"}, hasPass=${config.hasPassword}, hasToken=${config.hasToken})`,
     );
     sendJson(req, res, 200, { ok: true, config });
     return true;
@@ -239,7 +239,7 @@ export async function handleNetworkRoute(
 
     const okCount = results.filter((r) => r.ok).length;
     ctx.logger?.(
-      `[swarm-faces] [network] ${clear ? "cleared" : "pushed"} wifi_config to ${okCount}/${results.length} board(s)`,
+      `[32swarm] [network] ${clear ? "cleared" : "pushed"} wifi_config to ${okCount}/${results.length} board(s)`,
     );
     ctx.store.recordActivityEvent({
       kind: "agent",
