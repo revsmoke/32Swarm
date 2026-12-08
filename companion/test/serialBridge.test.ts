@@ -517,4 +517,55 @@ describe("SerialConductorTransport", () => {
     await transport.close();
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it("recheckPreferredNow() immediately demotes old primary and switches to newly chosen primary (or watches until plugged in)", async () => {
+    vi.useFakeTimers();
+    const opened: Array<{ path: string; port: FakeSerialPort }> = [];
+    let currentResolved: { path: string; reason: "preferred_mac" | "super_fallback" } | null = {
+      path: "/dev/cu.usbmodem11301",
+      reason: "preferred_mac",
+    };
+
+    const transport = new SerialConductorTransport({
+      portPath: "auto",
+      heartbeatMs: 60000,
+      reconnectDelayMs: 400,
+      preferredWatchMs: 500,
+      portResolver: async () => currentResolved,
+      portFactory: (path) => {
+        const p = new FakeSerialPort();
+        opened.push({ path, port: p });
+        return p;
+      },
+    });
+
+    await vi.advanceTimersByTimeAsync(0);
+    opened[0]!.port.open();
+    expect(transport.isUsbConnectedToPreferred()).toBe(true);
+
+    // 1. User switches primary to Board B (currently plugged in on /dev/cu.usbmodem11401)
+    currentResolved = { path: "/dev/cu.usbmodem11401", reason: "preferred_mac" };
+    transport.recheckPreferredNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(opened[0]!.port.written).toContain('{"type":"conductor_demote"}\n');
+    expect(opened[0]!.port.closed).toBe(true);
+    expect(opened.map((o) => o.path)).toEqual(["/dev/cu.usbmodem11301", "/dev/cu.usbmodem11401"]);
+    opened[1]!.port.open();
+    expect(transport.isUsbConnectedToPreferred()).toBe(true);
+
+    // 2. User switches primary to Board C (currently UNPLUGGED -> resolver returns Board B as super_fallback)
+    currentResolved = { path: "/dev/cu.usbmodem11401", reason: "super_fallback" };
+    transport.recheckPreferredNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(transport.isUsbConnectedToPreferred()).toBe(false);
+
+    // 3. Board C plugs in on /dev/cu.usbmodem14901 -> 500ms watchdog automatically reclaims!
+    currentResolved = { path: "/dev/cu.usbmodem14901", reason: "preferred_mac" };
+    await vi.advanceTimersByTimeAsync(500);
+    expect(opened[1]!.port.written).toContain('{"type":"conductor_demote"}\n');
+    expect(opened[2]!.path).toBe("/dev/cu.usbmodem14901");
+
+    await transport.close();
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });

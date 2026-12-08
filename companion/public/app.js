@@ -24,6 +24,7 @@ const state = {
   boards: [],
   virtualSessions: [],
   superNodes: [],
+  preferredConductorMac: "",
   events: [],
   demoRunning: false,
   transport: { mode: "serial", connected: false, port: "" },
@@ -296,6 +297,7 @@ function applySnapshot(snap) {
   state.boards = Array.isArray(snap.boards) ? snap.boards : [];
   state.virtualSessions = Array.isArray(snap.virtualSessions) ? snap.virtualSessions : [];
   state.superNodes = Array.isArray(snap.superNodes) ? snap.superNodes : [];
+  state.preferredConductorMac = typeof snap.preferredConductorMac === "string" ? snap.preferredConductorMac : "";
   state.events = Array.isArray(snap.events) ? snap.events : [];
   state.demoRunning = Boolean(snap.demoRunning);
   if (snap.transport) state.transport = snap.transport;
@@ -304,12 +306,16 @@ function applySnapshot(snap) {
   syncBoardCards();
   syncSuperNodeCards({
     superNodes: state.superNodes,
+    preferredConductorMac: state.preferredConductorMac,
     superStripEl,
     superCountEl,
     superNodesMap,
     onIdentify: (mac) => {
       localSuperIdentifyUntil.set(mac, Date.now() + 6000);
       void apiPost(`/api/super/${encodeURIComponent(mac)}/identify`);
+    },
+    onSetPrimary: (mac) => {
+      void apiPost(`/api/super/${encodeURIComponent(mac)}/primary`, {});
     },
   });
   syncVirtualAgentCards({

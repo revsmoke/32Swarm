@@ -108,6 +108,7 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
     boards: store.getBoards(),
     virtualSessions: store.getVirtualSessions(),
     superNodes: store.getSuperNodes(),
+    preferredConductorMac: networkAdmin.getPreferredConductorMac(),
     events: store.getEvents(),
     demoRunning: demo.isRunning(),
     transport: transport.status(),
@@ -249,6 +250,12 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
           onRemotePing: options.onRemotePing,
           nextTick: () => ++remoteTick,
           getPreferredConductorMac: () => networkAdmin.getPreferredConductorMac(),
+          setPreferredConductorMac: (mac) => networkAdmin.setPreferredConductorMac(mac),
+          recheckPreferredNow: () => transport.recheckPreferredNow?.(),
+          onPrimaryChanged: (mac) => {
+            logger?.(`[swarm-faces] [transport] Primary SUPER-CND set to ${mac}`);
+            broadcastSnapshot();
+          },
           isUsbConnectedToPreferred: () => Boolean(transport.isUsbConnectedToPreferred?.()),
           yieldToWifiConductor: (mac) => transport.yieldToWifiConductor?.(mac),
           drainWifiCommands: () => wifiCommandQueue.drain(),

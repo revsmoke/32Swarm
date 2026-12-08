@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readJsonBody, sendJson } from "./httpUtils.js";
+import { isLoopbackAdminRequest } from "./networkRoutes.js";
 import {
   normalizeMac,
   parseConductorObject,
@@ -17,9 +18,17 @@ export interface RemoteRouteContext {
   onRemotePing?: (ev: LoraEventRecord) => void;
   nextTick(): number;
   getPreferredConductorMac?: () => string;
+  setPreferredConductorMac?: (mac: string) => boolean;
+  recheckPreferredNow?: () => void;
+  onPrimaryChanged?: (mac: string) => void;
   isUsbConnectedToPreferred?: () => boolean;
   yieldToWifiConductor?: (mac: string) => void;
   drainWifiCommands?: () => Array<Record<string, unknown>>;
+}
+
+function isJsonContentType(req: IncomingMessage): boolean {
+  const ct = req.headers["content-type"];
+  return typeof ct === "string" && ct.trim().toLowerCase().startsWith("application/json");
 }
 
 export function isAuthorizedBearer(req: IncomingMessage, expectedToken?: string): boolean {
@@ -41,7 +50,40 @@ export async function handleRemoteRoute(
   ctx: RemoteRouteContext,
 ): Promise<boolean> {
   if (method === "GET" && pathname === "/api/super") {
-    sendJson(req, res, 200, { superNodes: ctx.store.getSuperNodes() });
+    sendJson(req, res, 200, {
+      superNodes: ctx.store.getSuperNodes(),
+      preferredConductorMac: ctx.getPreferredConductorMac?.() ?? "",
+    });
+    return true;
+  }
+
+  const superPrimaryMatch = /^\/api\/super\/([^/]+)\/primary$/.exec(pathname);
+  if (method === "POST" && superPrimaryMatch) {
+    if (!isLoopbackAdminRequest(req)) {
+      sendJson(req, res, 403, { error: "Forbidden: primary selector is local loopback only" });
+      return true;
+    }
+    if (!isJsonContentType(req)) {
+      sendJson(req, res, 415, { error: "Content-Type must be application/json" });
+      return true;
+    }
+    let macParam: string;
+    try {
+      macParam = decodeURIComponent(superPrimaryMatch[1] ?? "");
+    } catch {
+      sendJson(req, res, 400, { error: "Malformed MAC address encoding" });
+      return true;
+    }
+    const norm = normalizeMac(macParam);
+    const node = norm ? ctx.store.getSuperNodes().find((n) => n.mac === norm) : undefined;
+    if (!node) {
+      sendJson(req, res, 404, { error: "Super-Node not found" });
+      return true;
+    }
+    ctx.setPreferredConductorMac?.(node.mac);
+    ctx.recheckPreferredNow?.();
+    ctx.onPrimaryChanged?.(node.mac);
+    sendJson(req, res, 200, { ok: true, preferredConductorMac: node.mac, node });
     return true;
   }
 

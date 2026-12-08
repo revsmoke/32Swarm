@@ -157,10 +157,12 @@ export function renderActivityFeed(events, eventFeedEl, eventCountEl) {
 
 export function syncSuperNodeCards({
   superNodes,
+  preferredConductorMac,
   superStripEl,
   superCountEl,
   superNodesMap,
   onIdentify,
+  onSetPrimary,
 }) {
   superCountEl.textContent = String(superNodes.length);
 
@@ -188,17 +190,22 @@ export function syncSuperNodeCards({
   for (const node of superNodes) {
     let entry = superNodesMap.get(node.mac);
     if (!entry) {
-      entry = createSuperCard(node, onIdentify);
+      entry = createSuperCard(node, onIdentify, onSetPrimary);
       superNodesMap.set(node.mac, entry);
       superStripEl.appendChild(entry.el);
     }
 
     const isCnd = node.role === "super_conductor";
+    const isPrimary = Boolean(preferredConductorMac && node.mac === preferredConductorMac);
     entry.el.classList.toggle("offline", !node.online);
     entry.badge.classList.toggle("super-cnd", isCnd);
     entry.badge.textContent = isCnd ? "SUPER-CND" : "SUPER-SAT";
+    entry.primaryBadge.hidden = !isPrimary;
     entry.macSpan.textContent = node.mac.slice(-5);
     entry.dot.classList.toggle("online", Boolean(node.online));
+
+    entry.primaryBtn.disabled = isPrimary;
+    entry.primaryBtn.textContent = isPrimary ? "Primary ✓" : "Set Primary";
 
     const battText = node.battPct >= 255 ? "USB" : `${node.battPct}%`;
     entry.rssiVal.textContent = `${node.rssi} dBm`;
@@ -208,7 +215,7 @@ export function syncSuperNodeCards({
   }
 }
 
-function createSuperCard(node, onIdentify) {
+function createSuperCard(node, onIdentify, onSetPrimary) {
   const card = document.createElement("article");
   card.className = "super-card";
   card.dataset.mac = node.mac;
@@ -220,9 +227,13 @@ function createSuperCard(node, onIdentify) {
   idGroup.className = "card-id";
   const badge = document.createElement("span");
   badge.className = "super-badge";
+  const primaryBadge = document.createElement("span");
+  primaryBadge.className = "primary-badge";
+  primaryBadge.textContent = "★ PRIMARY";
+  primaryBadge.hidden = true;
   const macSpan = document.createElement("span");
   macSpan.className = "mono-meta";
-  idGroup.append(badge, macSpan);
+  idGroup.append(badge, primaryBadge, macSpan);
 
   const dot = document.createElement("span");
   dot.className = "online-dot";
@@ -275,12 +286,21 @@ function createSuperCard(node, onIdentify) {
   identifyBtn.dataset.action = "identify-super";
   identifyBtn.textContent = "Identify";
   identifyBtn.addEventListener("click", () => onIdentify(node.mac));
-  actions.appendChild(identifyBtn);
+
+  const primaryBtn = document.createElement("button");
+  primaryBtn.type = "button";
+  primaryBtn.className = "btn btn-ghost";
+  primaryBtn.dataset.action = "set-primary-super";
+  primaryBtn.textContent = "Set Primary";
+  primaryBtn.addEventListener("click", () => onSetPrimary?.(node.mac));
+  actions.append(identifyBtn, primaryBtn);
 
   card.append(head, bezel, metrics, actions);
   return {
     el: card,
     badge,
+    primaryBadge,
+    primaryBtn,
     macSpan,
     dot,
     canvas,

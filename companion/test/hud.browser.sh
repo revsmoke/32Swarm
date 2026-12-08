@@ -217,14 +217,21 @@ echo "$SUPER_CHECK" | grep -q '77:A8'
 echo "$SUPER_CHECK" | grep -q -- '-42 dBm'
 echo "$SUPER_CHECK" | grep -q '88%'
 
-echo "[hud-e2e] Clicking Identify on Super-Node card..."
+echo "[hud-e2e] Clicking Identify and Set Primary on Super-Node card..."
 playwright-cli -s="$SESSION" eval "() => {
   document.querySelector('.super-card [data-action=\"identify-super\"]').click();
+  document.querySelector('.super-card [data-action=\"set-primary-super\"]').click();
 }" >/dev/null
-sleep 0.35
-SUPER_ID_FEED=$(playwright-cli -s="$SESSION" eval "() => document.getElementById('event-feed')?.textContent?.trim()")
+sleep 0.4
+SUPER_ID_FEED=$(playwright-cli -s="$SESSION" eval "() => ({
+  feed: document.getElementById('event-feed')?.textContent?.trim(),
+  primaryVisible: !document.querySelector('.super-card .primary-badge')?.hidden,
+  primaryBtnText: document.querySelector('.super-card [data-action=\"set-primary-super\"]')?.textContent?.trim()
+})")
 echo "$SUPER_ID_FEED"
 echo "$SUPER_ID_FEED" | grep -q 'LORA IDENTIFY'
+echo "$SUPER_ID_FEED" | grep -q '"primaryVisible": true'
+echo "$SUPER_ID_FEED" | grep -q '"primaryBtnText": "Primary ✓"'
 
 curl -sf -X POST -H "Content-Type: application/json" \
   -d '{"type":"remote_action","mac":"90:70:69:83:77:A8","sid":"e2e-s5","action":"ack","rssi":-45,"snr":9.5}' \

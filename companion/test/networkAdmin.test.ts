@@ -395,5 +395,23 @@ describe("NetworkAdminService & Network Admin Routes", () => {
     const stRes = await fetch(`${url}/api/network/status`);
     const stJson = (await stRes.json()) as { config: { preferredConductorMac: string } };
     expect(stJson.config.preferredConductorMac).toBe("90:70:69:84:D9:48");
+
+    // Failover super_conductor check-in from another board (77:A8) MUST NOT overwrite D9:48!
+    transport.emitMockMessage({
+      type: "super_seen",
+      mac: "90:70:69:83:77:A8",
+      role: "super_conductor",
+      rssi: 0,
+      snr: 0,
+      battPct: 255,
+      battMv: 0,
+      sessions: 1,
+      uptime: 900,
+    });
+    expect(reloaded.getPreferredConductorMac()).toBe("90:70:69:84:D9:48");
+
+    // Explicit user selection via setPreferredConductorMac DOES update it
+    expect(reloaded.setPreferredConductorMac("90:70:69:83:77:A8")).toBe(true);
+    expect(reloaded.getPreferredConductorMac()).toBe("90:70:69:83:77:A8");
   });
 });

@@ -469,4 +469,93 @@ describe("Phase 9 LoRa Super-Nodes & Remote Actions", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("POST /api/super/:mac/primary enforces 403/415, sets preferredConductorMac, triggers recheckPreferredNow, and exposes it in /api/super & /api/boards", async () => {
+    const { mkdtempSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { NetworkAdminService } = await import("../src/networkAdmin.js");
+
+    const dir = mkdtempSync(join(tmpdir(), "swarm-primary-btn-"));
+    try {
+      const admin = new NetworkAdminService({ configPath: join(dir, "network.json") });
+      let recheckCount = 0;
+      const transport = new MockSwarmTransport({ heartbeatMs: 60000 });
+      const extendedTransport = Object.assign(transport, {
+        recheckPreferredNow() {
+          recheckCount += 1;
+        },
+      });
+
+      server = createCompanionServer({
+        transport: extendedTransport,
+        host: "127.0.0.1",
+        port: 0,
+        networkAdmin: admin,
+      });
+      const { url } = await server.start();
+
+      const satMac = "90:70:69:83:77:A8";
+      const targetUrl = `${url}/api/super/${encodeURIComponent(satMac)}/primary`;
+
+      // 403 on proxy / cross-origin
+      expect(
+        (
+          await fetch(targetUrl, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Forwarded-For": "1.2.3.4" },
+            body: "{}",
+          })
+        ).status,
+      ).toBe(403);
+      expect(
+        (
+          await fetch(targetUrl, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: "https://evil.example" },
+            body: "{}",
+          })
+        ).status,
+      ).toBe(403);
+
+      // 415 on non-JSON Content-Type
+      expect(
+        (
+          await fetch(targetUrl, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain" },
+            body: "{}",
+          })
+        ).status,
+      ).toBe(415);
+
+      // 404 on unknown Super-Node
+      expect(
+        (
+          await fetch(`${url}/api/super/${encodeURIComponent("AA:BB:CC:DD:EE:FF")}/primary`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: "{}",
+          })
+        ).status,
+      ).toBe(404);
+
+      // 200 on known Super-Node -> sets preferredConductorMac and triggers recheckPreferredNow()!
+      const okRes = await fetch(targetUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      expect(okRes.status).toBe(200);
+      expect(await okRes.json()).toMatchObject({ ok: true, preferredConductorMac: satMac });
+      expect(admin.getPreferredConductorMac()).toBe(satMac);
+      expect(recheckCount).toBe(1);
+
+      // Exposed in GET /api/super & GET /api/boards
+      expect((await (await fetch(`${url}/api/super`)).json()).preferredConductorMac).toBe(satMac);
+      expect((await (await fetch(`${url}/api/boards`)).json()).preferredConductorMac).toBe(satMac);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

@@ -175,8 +175,16 @@ export class NetworkAdminService {
   }
 
   rememberPreferredConductorMac(mac: string): boolean {
+    if (this.config.preferredConductorMac) return false;
     const norm = normalizeMac(mac);
-    if (!norm || norm === this.config.preferredConductorMac) return false;
+    if (!norm) return false;
+    this.saveConfig({ preferredConductorMac: norm });
+    return true;
+  }
+
+  setPreferredConductorMac(mac: string): boolean {
+    const norm = normalizeMac(mac);
+    if (!norm) return false;
     this.saveConfig({ preferredConductorMac: norm });
     return true;
   }

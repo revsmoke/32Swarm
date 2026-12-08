@@ -32,6 +32,7 @@ export interface Transport {
   yieldToWifiConductor?(mac: string, ttlMs?: number): void;
   isWifiConductorActive?(): boolean;
   isUsbConnectedToPreferred?(): boolean;
+  recheckPreferredNow?(): void;
   close(): Promise<void> | void;
   status(): TransportStatus;
 }
@@ -148,6 +149,43 @@ export class SerialConductorTransport implements Transport {
     return this.connected && this.connectedReason === "preferred_mac";
   }
 
+  private switchToPreferredPort(resolved: ResolvedConductorPort): void {
+    this.wifiConductorUntilMs = 0;
+    this.wifiConductorMac = null;
+    if (this.port) this.demoteAndCloseCurrentPort();
+    this.connectSeq += 1;
+    this.resolvedPort = resolved.path;
+    this.connectedReason = resolved.reason;
+    this.stopPreferredWatchdog();
+    this.emitStatus();
+    this.openPort(resolved.path);
+  }
+
+  recheckPreferredNow(): void {
+    if (this.disposed || !this.autoMode || !this.portResolver) return;
+    const seq = this.connectSeq;
+    void this.portResolver()
+      .then((resolved) => {
+        if (this.disposed || seq !== this.connectSeq) return;
+        if (resolved?.reason === "preferred_mac") {
+          if (resolved.path !== this.resolvedPort || !this.connected) {
+            this.switchToPreferredPort(resolved);
+          } else {
+            this.connectedReason = "preferred_mac";
+            this.stopPreferredWatchdog();
+            this.emitStatus();
+          }
+          return;
+        }
+        if (this.connected && this.connectedReason === "preferred_mac") {
+          this.connectedReason = resolved?.reason ?? "super_fallback";
+          this.emitStatus();
+        }
+        this.ensurePreferredWatchdog();
+      })
+      .catch(() => {});
+  }
+
   yieldToWifiConductor(mac: string, ttlMs = 12000): void {
     if (this.disposed || this.isUsbConnectedToPreferred()) return;
     const norm = normalizeMac(mac);
@@ -190,34 +228,20 @@ export class SerialConductorTransport implements Transport {
     this.messageListeners.add(cb);
     return () => this.messageListeners.delete(cb);
   }
-
   onStatusChange(cb: (status: TransportStatus) => void): () => void {
     this.statusListeners.add(cb);
     return () => this.statusListeners.delete(cb);
   }
-
   send(cmd: DaemonCommand): void {
-    this.txQueue.send(
-      cmd,
-      (c) => this.writeImmediate(c),
-      () => Boolean(this.port && this.connected && !this.disposed),
-    );
+    this.txQueue.send(cmd, (c) => this.writeImmediate(c), () => Boolean(this.port && this.connected && !this.disposed));
   }
-
   private writeImmediate(cmd: DaemonCommand): void {
     if (!this.port || !this.connected) return;
-    const line = serializeDaemonCommand(cmd);
-    this.port.write(line, (err) => {
-      if (err) {
-        this.lastError = err.message;
-        this.emitStatus();
-      }
+    this.port.write(serializeDaemonCommand(cmd), (err) => {
+      if (err) { this.lastError = err.message; this.emitStatus(); }
     });
   }
-
-  private clearTxQueue(): void {
-    this.txQueue.clear();
-  }
+  private clearTxQueue(): void { this.txQueue.clear(); }
 
   async close(): Promise<void> {
     this.disposed = true;
@@ -305,15 +329,7 @@ export class SerialConductorTransport implements Transport {
           this.preferredWatchBusy = false;
           if (this.disposed || !resolved) return;
           if (resolved.reason === "preferred_mac" && resolved.path !== this.resolvedPort) {
-            this.wifiConductorUntilMs = 0;
-            this.wifiConductorMac = null;
-            if (this.port) this.demoteAndCloseCurrentPort();
-            this.connectSeq += 1;
-            this.resolvedPort = resolved.path;
-            this.connectedReason = resolved.reason;
-            this.stopPreferredWatchdog();
-            this.emitStatus();
-            this.openPort(resolved.path);
+            this.switchToPreferredPort(resolved);
           }
         })
         .catch(() => {
@@ -455,26 +471,15 @@ export class SerialConductorTransport implements Transport {
 
   private startHeartbeat(): void {
     this.stopHeartbeat();
-    const sendHello = () => {
-      this.tick += 1;
-      this.send({ type: "conductor_hello", tick: this.tick });
-    };
+    const sendHello = () => { this.tick += 1; this.send({ type: "conductor_hello", tick: this.tick }); };
     sendHello();
     this.heartbeatTimer = setInterval(sendHello, this.heartbeatMs);
   }
-
   private stopHeartbeat(): void {
-    if (this.heartbeatTimer) {
-      clearInterval(this.heartbeatTimer);
-      this.heartbeatTimer = null;
-    }
+    if (this.heartbeatTimer) { clearInterval(this.heartbeatTimer); this.heartbeatTimer = null; }
   }
-
   private scheduleReconnect(): void {
     if (this.disposed || this.reconnectTimer) return;
-    this.reconnectTimer = setTimeout(() => {
-      this.reconnectTimer = null;
-      this.connect();
-    }, this.reconnectDelayMs);
+    this.reconnectTimer = setTimeout(() => { this.reconnectTimer = null; this.connect(); }, this.reconnectDelayMs);
   }
 }
