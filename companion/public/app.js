@@ -84,12 +84,22 @@ function pulseForEvent(ev) {
   }
 }
 
+function formatConductorLabel() {
+  const activeSuper = state.superNodes.find((n) => n.role === "super_conductor" && n.online);
+  if (activeSuper?.mac) return activeSuper.mac.slice(-5);
+  const activeBoard = state.boards.find((b) => b.role === "conductor" && b.online);
+  if (activeBoard?.mac) return activeBoard.mac.slice(-5);
+  const shortPort = (state.transport.port || "").replace(/^\/dev\/(?:cu|tty)\./, "");
+  return shortPort || "USB";
+}
+
 function renderStatusHeader() {
   boardCountEl.textContent = `${state.boards.length} board${state.boards.length === 1 ? "" : "s"}`;
   demoToggleBtn.setAttribute("aria-pressed", String(state.demoRunning));
   demoToggleBtn.textContent = state.demoRunning ? "Stop Demo" : "Start Demo";
 
   connBadgeEl.classList.remove("status-online", "status-warn", "status-offline");
+  connBadgeEl.title = state.transport.port || "";
   const isFailover =
     state.transport.connected &&
     Boolean(state.preferredConductorMac) &&
@@ -100,14 +110,16 @@ function renderStatusHeader() {
     connTextEl.textContent = "Daemon Disconnected";
   } else if (isFailover) {
     connBadgeEl.classList.add("status-warn");
-    connTextEl.textContent = `Failover · ${state.transport.port} (waiting ${state.preferredConductorMac.slice(-5)})`;
+    connTextEl.textContent = `Failover · ${formatConductorLabel()} (waiting ${state.preferredConductorMac.slice(-5)})`;
   } else if (state.transport.connected) {
     connBadgeEl.classList.add("status-online");
-    const modeLabel = state.transport.mode === "mock" ? "MOCK SWARM" : state.transport.port;
+    const modeLabel = state.transport.mode === "mock" ? "MOCK SWARM" : formatConductorLabel();
     connTextEl.textContent = `Live · ${modeLabel}`;
   } else {
     connBadgeEl.classList.add("status-warn");
-    connTextEl.textContent = `Waiting USB · ${state.transport.port || "serial"}`;
+    const shortPort = (state.transport.port || "").replace(/^\/dev\/(?:cu|tty)\./, "");
+    connTextEl.textContent =
+      shortPort && shortPort !== "auto" ? `Waiting USB · ${shortPort}` : "Waiting for USB Board";
   }
 }
 

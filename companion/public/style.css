@@ -295,6 +295,7 @@ body {
 .net-usb-wrap { display: flex; flex-direction: column; gap: 6px; }
 .net-usb-list { display: flex; flex-wrap: wrap; gap: 8px; }
 .net-usb-item { display: inline-flex; align-items: center; gap: 7px; padding: 6px 10px; border-radius: 7px; background: var(--bezel); border: 1px solid var(--border); font-family: var(--font-mono); font-size: 12px; cursor: pointer; }
+.net-usb-sub { font-size: 10px; opacity: 0.78; }
 .net-security-note { margin: 2px 0 0; font-size: 11px; }
 .net-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .net-feedback { padding: 9px 12px; border-radius: 8px; background: var(--bezel); border: 1px solid rgba(56, 189, 248, 0.35); color: #e0f2fe; display: flex; flex-direction: column; gap: 4px; }

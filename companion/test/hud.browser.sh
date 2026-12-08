@@ -246,12 +246,18 @@ echo "[hud-e2e] Verifying Wi-Fi & Tailscale Admin panel, 2.4 GHz scan, compatibi
 NET_INIT=$(playwright-cli -s="$SESSION" eval "() => ({
   panelVisible: Boolean(document.getElementById('network-panel')),
   ssidSelectVisible: Boolean(document.getElementById('net-ssid-select')),
-  usbCheckboxes: document.querySelectorAll('#net-usb-list input[type=\"checkbox\"]').length
+  refreshText: document.getElementById('net-refresh-btn')?.textContent?.trim(),
+  rotateText: document.getElementById('net-gen-token')?.textContent?.trim(),
+  usbCheckboxes: document.querySelectorAll('#net-usb-list input[type=\"checkbox\"]').length,
+  usbLabels: Array.from(document.querySelectorAll('#net-usb-list .net-usb-item')).map(el => el.textContent?.trim())
 })")
 echo "$NET_INIT"
 echo "$NET_INIT" | grep -q '"panelVisible": true'
 echo "$NET_INIT" | grep -q '"ssidSelectVisible": true'
+echo "$NET_INIT" | grep -q '"refreshText": "Refresh USB Boards"'
+echo "$NET_INIT" | grep -q '"rotateText": "Rotate"'
 echo "$NET_INIT" | grep -q '"usbCheckboxes": 2'
+echo "$NET_INIT" | grep -q 'USB Board (usbmodem11301)'
 
 playwright-cli -s="$SESSION" eval "() => {
   document.getElementById('net-scan-wifi').click();
@@ -289,13 +295,15 @@ sleep 0.45
 NET_FEEDBACK=$(playwright-cli -s="$SESSION" eval "() => ({
   selectedSsid: document.getElementById('net-ssid-select')?.value,
   isOk: document.getElementById('net-wifi-compat')?.classList.contains('ok'),
+  tokenPlaceholder: document.getElementById('net-token')?.placeholder,
   feedback: document.getElementById('net-feedback')?.textContent?.trim()
 })")
 echo "$NET_FEEDBACK"
 echo "$NET_FEEDBACK" | grep -q '"selectedSsid": "Home-2.4G"'
 echo "$NET_FEEDBACK" | grep -q '"isOk": true'
-echo "$NET_FEEDBACK" | grep -q '11301 ✓'
-echo "$NET_FEEDBACK" | grep -q '11401 ✓'
+echo "$NET_FEEDBACK" | grep -q 'auto-managed'
+echo "$NET_FEEDBACK" | grep -q 'usbmodem11301) ✓'
+echo "$NET_FEEDBACK" | grep -q 'usbmodem11401) ✓'
 
 echo "[hud-e2e] Sending Micro-Message via HUD bar and verifying MSG feed entry..."
 playwright-cli -s="$SESSION" eval "() => {
@@ -333,8 +341,10 @@ echo "$MCP_CHECK" | grep -q '/mcp'
 echo "$MCP_CHECK" | grep -q 'CONNECTED (11 tools)'
 echo "$MCP_CHECK" | grep -q '"toolCount": 11'
 
-echo "[hud-e2e] Verifying Phase 19 remote Wi-Fi C3 card & teal WI-FI badge..."
-curl -sf "${BASE_URL}/api/remote/board?mac=AA:BB:CC:DD:EE:19&slot=5&mood=coding&rssi=-55&uptime=9000" >/dev/null
+echo "[hud-e2e] Verifying Phase 19 remote Wi-Fi C3 card & teal WI-FI badge (using auto-generated Bearer token)..."
+AUTO_TOKEN=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).token || "")' "$TEMP_NET_CFG")
+[[ -n "$AUTO_TOKEN" ]]
+curl -sf -H "Authorization: Bearer ${AUTO_TOKEN}" "${BASE_URL}/api/remote/board?mac=AA:BB:CC:DD:EE:19&slot=5&mood=coding&rssi=-55&uptime=9000" >/dev/null
 sleep 0.35
 WIFI_C3_CHECK=$(playwright-cli -s="$SESSION" eval "() => {
   const card = document.querySelector('.board-card[data-mac=\"AA:BB:CC:DD:EE:19\"]');

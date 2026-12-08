@@ -1,7 +1,12 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readJsonBody, sendJson } from "./httpUtils.js";
-import type { NetworkAdminService } from "./networkAdmin.js";
-import type { DaemonCommand } from "./protocol.js";
+import type { NetworkAdminService, UsbBoardPort } from "./networkAdmin.js";
+import {
+  normalizeMac,
+  type BoardRecord,
+  type DaemonCommand,
+  type SuperNodeRecord,
+} from "./protocol.js";
 import type { Transport } from "./serialBridge.js";
 import type { SwarmStore } from "./store.js";
 
@@ -43,6 +48,54 @@ function isJsonContentType(req: IncomingMessage): boolean {
   return typeof ct === "string" && ct.trim().toLowerCase().startsWith("application/json");
 }
 
+function serialNumberToMac(serialNumber: string): string | null {
+  const direct = normalizeMac(serialNumber);
+  if (direct) return direct;
+  const hex = serialNumber.replace(/[^0-9a-f]/gi, "").toUpperCase();
+  if (hex.length !== 12) return null;
+  return normalizeMac(hex.match(/.{2}/g)!.join(":"));
+}
+
+function enrichUsbBoards(
+  usbBoards: UsbBoardPort[],
+  boards: readonly BoardRecord[],
+  superNodes: readonly SuperNodeRecord[],
+): UsbBoardPort[] {
+  const superByMac = new Map(superNodes.map((n) => [n.mac, n]));
+  const boardByMac = new Map(boards.map((b) => [b.mac, b]));
+  return usbBoards.map((u) => {
+    const mac = serialNumberToMac(u.serialNumber);
+    const shortUsb = u.path.replace(/^\/dev\/(?:cu|tty)\./, "");
+    if (mac) {
+      const sup = superByMac.get(mac);
+      if (sup) {
+        const roleLabel = sup.role === "super_conductor" ? "SUPER-CND" : "SUPER-SAT";
+        return {
+          ...u,
+          mac,
+          displayName: `${roleLabel} · ${mac.slice(-5)}`,
+          boardKind: sup.role,
+        };
+      }
+      const brd = boardByMac.get(mac);
+      if (brd) {
+        return {
+          ...u,
+          mac,
+          displayName: `Board #${brd.slot} · ${mac.slice(-5)}`,
+          boardKind: "board" as const,
+        };
+      }
+    }
+    return {
+      ...u,
+      ...(mac ? { mac } : {}),
+      displayName: `USB Board (${shortUsb})`,
+      boardKind: "usb" as const,
+    };
+  });
+}
+
 export async function handleNetworkRoute(
   method: string,
   pathname: string,
@@ -63,11 +116,16 @@ export async function handleNetworkRoute(
   const isMock = transportStatus.mode === "mock";
 
   if (method === "GET" && pathname === "/api/network/status") {
-    const [tailscale, usbBoards, wifi] = await Promise.all([
+    const [tailscale, rawUsbBoards, wifi] = await Promise.all([
       ctx.networkAdmin.detectTailscale(),
       ctx.networkAdmin.detectUsbBoards(transportStatus.port, isMock),
       ctx.networkAdmin.getWifiSummary(),
     ]);
+    const usbBoards = enrichUsbBoards(
+      rawUsbBoards,
+      ctx.store.getBoards(),
+      ctx.store.getSuperNodes(),
+    );
     sendJson(req, res, 200, {
       config: ctx.networkAdmin.toPublicConfig(),
       lanIps: ctx.networkAdmin.detectLanIps(),
@@ -116,6 +174,7 @@ export async function handleNetworkRoute(
         : {}),
       ...(typeof body.clearPassword === "boolean" ? { clearPassword: body.clearPassword } : {}),
       ...(typeof body.clearToken === "boolean" ? { clearToken: body.clearToken } : {}),
+      ...(typeof body.rotateToken === "boolean" ? { rotateToken: body.rotateToken } : {}),
       ...(typeof body.clearPreferredConductorMac === "boolean"
         ? { clearPreferredConductorMac: body.clearPreferredConductorMac }
         : {}),
@@ -138,13 +197,23 @@ export async function handleNetworkRoute(
       return true;
     }
     const clear = body.clear === true;
+    if (!clear) {
+      ctx.networkAdmin.ensureAuthToken();
+    }
     const cmd: DaemonCommand = ctx.networkAdmin.buildWifiConfigCommand(clear);
 
+    const rawTargets =
+      Array.isArray(body.ports) && body.ports.length > 0
+        ? body.ports
+        : Array.isArray(body.boards) && body.boards.length > 0
+          ? body.boards
+          : null;
+
     let targetPorts: string[];
-    if (Array.isArray(body.ports) && body.ports.length > 0) {
+    if (rawTargets) {
       targetPorts = Array.from(
         new Set(
-          body.ports
+          rawTargets
             .filter((p): p is string => typeof p === "string" && p.trim().length > 0)
             .map((p) => p.trim()),
         ),

@@ -53,10 +53,10 @@ export function initNetworkPanel() {
     feedbackEl.replaceChildren(frag);
   }
 
-  function generateHexToken() {
-    const bytes = new Uint8Array(16);
-    crypto.getRandomValues(bytes);
-    return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  function setTokenPlaceholder(hasToken) {
+    tokenInput.placeholder = hasToken
+      ? "•••••••• (auto-managed)"
+      : "Auto-generated on Save & Push";
   }
 
   function getActiveSsid() {
@@ -103,7 +103,7 @@ export function initNetworkPanel() {
       const span = document.createElement("span");
       span.className = "mono-meta";
       span.textContent =
-        "No Espressif USB boards detected (plug in via USB-C and click Refresh Ports).";
+        "No Espressif USB boards detected (plug in via USB-C and click Refresh USB Boards).";
       usbListEl.replaceChildren(span);
       return;
     }
@@ -117,16 +117,24 @@ export function initNetworkPanel() {
     for (const board of usbBoards) {
       const label = document.createElement("label");
       label.className = "net-usb-item";
+      label.title = board.path;
 
       const cb = document.createElement("input");
       cb.type = "checkbox";
       cb.value = board.path;
       cb.checked = hadPrevious ? prevChecked.has(board.path) : true;
 
+      const shortUsb = board.path.replace(/^\/dev\/(?:cu|tty)\./, "");
       const text = document.createElement("span");
-      text.textContent = board.path.replace(/^\/dev\/cu\./, "");
+      text.textContent = board.displayName || `USB Board (${shortUsb})`;
 
       label.append(cb, text);
+      if (board.displayName && !board.displayName.includes(shortUsb)) {
+        const sub = document.createElement("span");
+        sub.className = "mono-meta net-usb-sub";
+        sub.textContent = shortUsb;
+        label.appendChild(sub);
+      }
       if (board.isConductor) {
         const badge = document.createElement("span");
         badge.className = "role-badge conductor";
@@ -167,7 +175,7 @@ export function initNetworkPanel() {
       urlInput.value = cfg.url || "";
     }
     passInput.placeholder = cfg.hasPassword ? "Saved (leave blank to keep)" : "Wi-Fi password";
-    tokenInput.placeholder = cfg.hasToken ? "Saved (leave blank to keep)" : "Optional Bearer token";
+    setTokenPlaceholder(Boolean(cfg.hasToken));
     renderUsbList(data.usbBoards || []);
   }
 
@@ -234,9 +242,7 @@ export function initNetworkPanel() {
     passInput.placeholder = data.config?.hasPassword
       ? "Saved (leave blank to keep)"
       : "Wi-Fi password";
-    tokenInput.placeholder = data.config?.hasToken
-      ? "Saved (leave blank to keep)"
-      : "Optional Bearer token";
+    setTokenPlaceholder(Boolean(data.config?.hasToken));
     return data.config;
   }
 
@@ -253,8 +259,12 @@ export function initNetworkPanel() {
     });
     if (!res.ok) throw new Error(`Push failed (${res.status})`);
     const data = await res.json();
+    const boardNames = new Map(
+      (latestStatus?.usbBoards || []).map((b) => [b.path, b.displayName || ""]),
+    );
     const lines = (data.results || []).map((r) => {
-      const shortName = r.port.replace(/^\/dev\/cu\.usbmodem/, "").replace(/^\/dev\/cu\./, "");
+      const shortName =
+        boardNames.get(r.port) || r.port.replace(/^\/dev\/(?:cu|tty)\./, "");
       return `${shortName} ${r.ok ? "✓" : "✗"} ${r.message}`;
     });
     showFeedback(lines.length ? lines : ["Done"], !data.ok);
@@ -295,10 +305,24 @@ export function initNetworkPanel() {
       copyFunnelBtn.textContent = "Select & Copy";
     }
   });
-  genTokenBtn.addEventListener("click", () => {
-    tokenInput.value = generateHexToken();
-    tokenInput.type = "text";
-    showFeedback(["Generated 32-char Bearer token — click Save Config to activate immediately."]);
+  genTokenBtn.addEventListener("click", async () => {
+    try {
+      const res = await fetch("/api/network/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rotateToken: true }),
+      });
+      if (!res.ok) throw new Error(`Rotate failed (${res.status})`);
+      const data = await res.json();
+      tokenInput.value = "";
+      tokenInput.type = "password";
+      setTokenPlaceholder(Boolean(data.config?.hasToken));
+      showFeedback([
+        "Rotated Bearer token — click Save & Push to USB Boards to sync boards.",
+      ]);
+    } catch (err) {
+      showFeedback([err instanceof Error ? err.message : "Rotate failed"], true);
+    }
   });
   saveBtn.addEventListener("click", async () => {
     try {

@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, networkInterfaces } from "node:os";
 import { dirname, join } from "node:path";
@@ -49,6 +50,7 @@ export interface NetworkConfigPatch {
   preferredConductorMac?: string;
   clearPassword?: boolean;
   clearToken?: boolean;
+  rotateToken?: boolean;
   clearPreferredConductorMac?: boolean;
 }
 
@@ -60,10 +62,15 @@ export interface TailscaleStatus {
   funnelActive: boolean;
 }
 
+export type UsbBoardKind = "super_conductor" | "super_satellite" | "board" | "usb";
+
 export interface UsbBoardPort {
   path: string;
   serialNumber: string;
   isConductor: boolean;
+  mac?: string;
+  displayName?: string;
+  boardKind?: UsbBoardKind;
 }
 
 export interface UsbProvisionResult {
@@ -170,6 +177,14 @@ export class NetworkAdminService {
     return this.envAuthToken || this.config.token || "";
   }
 
+  ensureAuthToken(): string {
+    const active = this.getActiveAuthToken();
+    if (active) return active;
+    const fresh = randomBytes(24).toString("hex");
+    this.saveConfig({ token: fresh });
+    return fresh;
+  }
+
   getPreferredConductorMac(): string {
     return this.config.preferredConductorMac;
   }
@@ -196,19 +211,32 @@ export class NetworkAdminService {
         ? (normalizeMac(patch.preferredConductorMac) ?? "")
         : this.config.preferredConductorMac;
 
+    const nextSsid = patch.ssid !== undefined ? sanitizeAscii(patch.ssid.trim(), 64) : this.config.ssid;
+    const nextUrl = patch.url !== undefined ? sanitizeAscii(patch.url.trim(), 128) : this.config.url;
+    let nextToken: string;
+    if (patch.clearToken) {
+      nextToken = "";
+    } else if (patch.rotateToken) {
+      nextToken = randomBytes(24).toString("hex");
+    } else if (patch.token !== undefined && patch.token.trim() !== "") {
+      nextToken = sanitizeAscii(patch.token.trim(), 128);
+    } else if (this.config.token) {
+      nextToken = this.config.token;
+    } else if (!this.envAuthToken && (nextSsid !== "" || nextUrl !== "")) {
+      nextToken = randomBytes(24).toString("hex");
+    } else {
+      nextToken = "";
+    }
+
     const next: StoredNetworkConfig = {
-      ssid: patch.ssid !== undefined ? sanitizeAscii(patch.ssid.trim(), 64) : this.config.ssid,
+      ssid: nextSsid,
       pass: patch.clearPassword
         ? ""
         : patch.pass !== undefined && patch.pass !== ""
           ? sanitizeAscii(patch.pass, 64)
           : this.config.pass,
-      url: patch.url !== undefined ? sanitizeAscii(patch.url.trim(), 128) : this.config.url,
-      token: patch.clearToken
-        ? ""
-        : patch.token !== undefined && patch.token.trim() !== ""
-          ? sanitizeAscii(patch.token.trim(), 128)
-          : this.config.token,
+      url: nextUrl,
+      token: nextToken,
       preferredConductorMac: nextPrefMac,
       updatedMs: Date.now(),
     };
@@ -378,7 +406,7 @@ export class NetworkAdminService {
       const mockPorts = await this.detectUsbBoards(normalizedConductor, true);
       const match = mockPorts.find((p) => p.path === normalizedPort);
       if (!match) {
-        return { port: normalizedPort, ok: false, method: "rejected", message: "Unknown mock USB port" };
+        return { port: normalizedPort, ok: false, method: "rejected", message: "Unknown mock USB board" };
       }
       if (match.isConductor) {
         if (!conductorConnected) {
@@ -404,7 +432,7 @@ export class NetworkAdminService {
         port: normalizedPort,
         ok: false,
         method: "rejected",
-        message: "Port not recognized as an Espressif USB board",
+        message: "Not recognized as an Espressif USB board",
       };
     }
 
