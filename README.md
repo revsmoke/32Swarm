@@ -31,11 +31,11 @@ You can start with just **one** tiny ESP32-C3 OLED board (or even **zero** board
 Think of it like a small classroom where one student sits near the front and passes notes at lightning speed:
 
 ```text
-  Claude Code / Antigravity / Terminal CLI (hooks/)
+  Claude Code / Antigravity / Codex / CLI (hooks/)
                          |
                          v
        +---------------------------------------+
-       |   Companion Daemon & Web HUD (:4242)  |  <-- Browser: http://127.0.0.1:4242
+       |   Companion Daemon & Web HUD (:4242)  |  <-- Browser (:4242) & MCP (HTTP /mcp & stdio)
        +-------------------+-------------------+
                            |
              USB Serial (115200) or Wi-Fi / Tailscale Funnel
@@ -96,9 +96,9 @@ npm --prefix companion start
 > npm --prefix companion run mock
 > ```
 
-Now open **`http://127.0.0.1:4242`** in your browser. You'll see live pixel-accurate previews of every physical OLED, your Heltec `128×64` Super-Nodes, one-click **Identify** buttons (flashes the real screen so you know which board is `#1` vs `#3`), a live hook/button activity feed, and a **Demo** toggle to watch the whole squad animate together.
+Now open **`http://127.0.0.1:4242`** in your browser. You'll see live pixel-accurate previews of every physical OLED, your Heltec `128×64` Super-Nodes (with one-click **Set Primary** pinning), one-click **Identify** buttons (flashes the real screen so you know which board is `#1` vs `#3`), a live hook/button activity feed, and a **Demo** toggle to watch the whole squad animate together.
 
-The daemon defaults to **`CONDUCTOR_PORT=auto`**: it automatically finds your Espressif USB board (and remembers your Heltec Super-Conductor MAC across macOS reboots and USB port renumbering!).
+The daemon defaults to **`CONDUCTOR_PORT=auto`**: it automatically finds your Espressif USB board and remembers your chosen `★ PRIMARY` Super-Conductor MAC across macOS reboots and USB port renumbering.
 
 ### Auto-Start on macOS (Set & Forget)
 Want 32Swarm running quietly in the background every time you log in — with zero terminal windows left open?
@@ -137,7 +137,9 @@ All hooks are **strictly fail-open** (sub-second timeout, always exit `0`), so i
 Want your Pocket Heltec V4.3 to stay synced from a coffee shop or across the house?
 1. Open the **Wi-Fi & Tailscale Admin** panel right inside the Web HUD (`http://127.0.0.1:4242`).
 2. It auto-detects your Mac's LAN IP, Tailscale Funnel URL, and connected USB Espressif boards.
-3. Enter your Wi-Fi SSID/password, companion URL, and Bearer token — credentials are stored locally outside the git repo (`~/.config/swarm-faces/network.json`, `0600` permissions) and pushed straight to your Heltec board's flash NVS over USB with one click.
+3. **Smart Wi-Fi SSID Dropdown:** Pick a network from the dropdown — it combines your Mac's current & preferred Wi-Fi list with a live **Scan 2.4 GHz** straight from your connected ESP32/Heltec radio (defaulting to your Mac's current Wi-Fi if none is saved yet, plus a `Custom SSID…` option for hidden networks).
+4. **ESP32 Compatibility Checker:** Before you flash a single byte, the HUD warns you if a network won't play nice with ESP32 Wi-Fi — **5 GHz / 6 GHz-only or MLO**, **802.1X Enterprise**, **WPA3-only**, **open / captive portals**, **Channels 12–14**, **non-ASCII characters** (like curly apostrophes), **weak RSSI**, or an SSID not heard by the board's 2.4 GHz scan — and offers a one-click button to switch to the strongest verified 2.4 GHz alternative nearby.
+5. Enter your Wi-Fi password, companion URL, and Bearer token — credentials stay safely outside the git repo (`~/.config/swarm-faces/network.json`, `0600` permissions) and push straight to your Heltec board's flash NVS over USB with one click.
 
 For full LAN (`ALLOW_LAN=1`) and `tailscale funnel 4242` instructions, read [`TAILSCALE_WIFI.md`](./TAILSCALE_WIFI.md).
 
@@ -173,6 +175,12 @@ For full LAN (`ALLOW_LAN=1`) and `tailscale funnel 4242` instructions, read [`TA
 Running 5, 6, or 10 AI agents at once while you only have 4 physical boards on your desk? No problem:
 - **Virtual Overflow Faces:** Sessions beyond your physical boards appear automatically in the Web HUD as live animated virtual OLEDs (and still sync to your Pocket LoRa deck!).
 - **One-Click Swapping:** Use the dropdown on any physical board card to swap two boards instantly, or send any Virtual Overflow agent straight onto a physical desk board.
+
+### Automatic `SUPER-CND` Failover, Auto-Failback & `★ PRIMARY` Selector
+Running two Heltec V4.3 Super-Nodes? You never have to babysit which one is in charge:
+- **Sticky `★ PRIMARY` Conductor:** Pick your desk's main Conductor right in the Web HUD by clicking **Set Primary** on any Super-Node card (or call `POST /api/super/:mac/primary`). Your choice is saved locally in `~/.config/swarm-faces/network.json`, so it stays sticky across reboots and accidental unplugs — temporary failover never overwrites it.
+- **Automatic Failover:** Unplug your Primary `SUPER-CND` mid-session and your backup Heltec promotes itself to `SUPER-CND` so desk faces and active sessions keep rolling. In the HUD, the unplugged Primary flips right away to dashed red **`★ PRIMARY · OFFLINE`**, the active backup shows **`SUPER-CND`** with an amber **`ACTIVE FAILOVER`** badge, and the topbar pill turns amber (`Failover · <port> (waiting <MAC>)`).
+- **Seamless Auto-Failback (USB & Wi-Fi) + Instant Demote:** The moment your original Primary comes back — plugged into USB or checking in over Wi-Fi / Tailscale — the daemon immediately sends `conductor_demote` to return the backup cleanly to **`SUPER-SAT`** (zero dual-conductor radio conflicts), hands `SUPER-CND` back to your Primary, and resyncs every active board mood and session.
 
 ### Micro-Messages (Timed OLED Popups)
 Want to beam a quick custom note ("Deploy live!", "Lunch in 5m", or an alert from a script/MCP tool) straight onto your desk OLEDs and Pocket LoRa deck?
@@ -243,7 +251,7 @@ bash companion/test/hud.browser.sh
 | [`PROTOCOL.md`](./PROTOCOL.md) | `v1` USB JSON-Lines & 65-byte ESP-NOW binary wire contract |
 | [`LORA_PROTOCOL.md`](./LORA_PROTOCOL.md) | `v2` 68-byte 915 MHz LoRa packet layout, CRC-16, and remote bridge endpoints |
 | [`TAILSCALE_WIFI.md`](./TAILSCALE_WIFI.md) | Step-by-step LAN Wi-Fi, Tailscale Funnel HTTPS, Bearer auth, and NVS provisioning |
-| [`hooks/README.md`](./hooks/README.md) | `swarm-face` CLI flags, Claude Code hooks, Antigravity hooks, and kill switch |
+| [`hooks/README.md`](./hooks/README.md) | `swarm-face` CLI flags, Claude Code, Antigravity & Codex hooks, and kill switch |
 | [`LICENSE`](./LICENSE) | Share-alike credit license + AI training hall-pass clause (worth a chuckle!) |
 
 ---
