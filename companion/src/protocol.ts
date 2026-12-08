@@ -176,6 +176,7 @@ export type DaemonCommand =
   | { type: "super_identify"; mac: string }
   | { type: "wifi_config"; ssid: string; pass: string; url: string; token: string }
   | { type: "wifi_scan" }
+  | { type: "conductor_demote" }
   | {
       type: "micro_message";
       mac: string;
@@ -323,6 +324,8 @@ export function serializeDaemonCommand(command: DaemonCommand): string {
       })}\n`;
     case "wifi_scan":
       return `${JSON.stringify({ type: "wifi_scan" })}\n`;
+    case "conductor_demote":
+      return `${JSON.stringify({ type: "conductor_demote" })}\n`;
     case "micro_message": {
       const mac = normalizeMac(command.mac) ?? command.mac.trim().toUpperCase();
       const durationMs = Math.max(1500, Math.min(30000, Math.floor(command.durationMs || 8000)));

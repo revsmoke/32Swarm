@@ -50,6 +50,7 @@ public:
 
     void onUsbDaemonHeartbeat(uint32_t nowMs, bool hasTick = false, uint32_t tick = 0);
     bool checkConductorTimeout(uint32_t nowMs);
+    bool demoteToSatellite();
 
     void applyStateUpdate(uint8_t slot, bool hasSlot,
                           SwarmMood mood, bool hasMood,

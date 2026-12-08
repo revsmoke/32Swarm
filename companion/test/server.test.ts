@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
-import { MockSwarmTransport } from "../src/serialBridge.js";
+import type { DaemonCommand } from "../src/protocol.js";
+import { MockSwarmTransport, type TransportStatus } from "../src/serialBridge.js";
 import { createCompanionServer, type CompanionServer } from "../src/server.js";
 
 describe("createCompanionServer", () => {
@@ -427,5 +428,60 @@ describe("createCompanionServer", () => {
 
     expect(logs.some((l) => l.includes("[assign]"))).toBe(true);
     expect(logs.some((l) => l.includes("[swap]"))).toBe(true);
+  });
+
+  it("resyncs active board states and sessions automatically after Conductor reconnect/switch", async () => {
+    const sent: DaemonCommand[] = [];
+    const logs: string[] = [];
+    const statusListeners = new Set<(s: TransportStatus) => void>();
+    let currentStatus: TransportStatus = {
+      mode: "serial",
+      connected: true,
+      port: "/dev/cu.usbmodem11201",
+    };
+    const baseTransport = new MockSwarmTransport({ heartbeatMs: 60000 });
+    const origSend = baseTransport.send.bind(baseTransport);
+    baseTransport.send = (c) => {
+      sent.push(c);
+      origSend(c);
+    };
+    baseTransport.status = () => currentStatus;
+    const transport = Object.assign(baseTransport, {
+      onStatusChange(cb: (s: TransportStatus) => void) {
+        statusListeners.add(cb);
+        return () => statusListeners.delete(cb);
+      },
+    });
+
+    server = createCompanionServer({
+      transport,
+      host: "127.0.0.1",
+      port: 0,
+      logger: (l) => logs.push(l),
+    });
+    const { url } = await server.start();
+
+    // Put active session on board #1
+    await fetch(`${url}/api/hooks/claude`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        hook_event_name: "PreToolUse",
+        tool_name: "Edit",
+        session_id: "resync-ses-1",
+        cwd: "/Users/dev/32Swarm",
+      }),
+    });
+
+    // Clear sent commands and simulate Conductor switch to new USB port!
+    sent.length = 0;
+    currentStatus = { mode: "serial", connected: true, port: "/dev/cu.usbmodem11301" };
+    for (const cb of statusListeners) cb(currentStatus);
+
+    await new Promise((r) => setTimeout(r, 320));
+
+    expect(sent.some((c) => c.type === "set_board" && c.label === "CC:32Swarm")).toBe(true);
+    expect(sent.some((c) => c.type === "session_sync" && c.label === "CC:32Swarm")).toBe(true);
+    expect(logs.some((l) => l.includes("resyncing swarm state"))).toBe(true);
   });
 });

@@ -32,6 +32,8 @@ function notifyMacPing(ev: LoraEventRecord): void {
   );
 }
 
+const knownSuperMacs = new Set<string>();
+
 const transport = useMock
   ? new MockSwarmTransport()
   : new SerialConductorTransport({
@@ -39,6 +41,7 @@ const transport = useMock
       baudRate: 115200,
       preferredMac: () =>
         process.env.CONDUCTOR_MAC?.trim() || networkAdmin.getPreferredConductorMac() || undefined,
+      fallbackSuperMacs: () => Array.from(knownSuperMacs),
     });
 
 const server = createCompanionServer({
@@ -50,6 +53,10 @@ const server = createCompanionServer({
   networkAdmin,
   logger: console.log,
   onRemotePing: notifyMacPing,
+});
+
+transport.onMessage((msg) => {
+  if (msg.type === "super_seen") knownSuperMacs.add(msg.mac);
 });
 
 const { url } = await server.start();

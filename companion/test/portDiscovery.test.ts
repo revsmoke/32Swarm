@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { normalizeMacSerialPath, resolveConductorPort } from "../src/portDiscovery.js";
+import { serializeDaemonCommand } from "../src/protocol.js";
 
 describe("portDiscovery", () => {
   it("normalizes macOS /dev/tty.* paths to /dev/cu.* while leaving others intact", () => {
@@ -75,5 +76,29 @@ describe("portDiscovery", () => {
       ],
     });
     expect(empty).toBeNull();
+  });
+
+  it("prioritizes preferredMac -> fallbackSuperMacs -> auto_first and serializes conductor_demote", async () => {
+    expect(serializeDaemonCommand({ type: "conductor_demote" })).toBe(
+      '{"type":"conductor_demote"}\n',
+    );
+
+    const ports = [
+      { path: "/dev/tty.usbmodem11101", vendorId: "303a", serialNumber: "B8F8623752D0" },
+      { path: "/dev/tty.usbmodem11401", vendorId: "303a", serialNumber: "9070698377A8" },
+    ];
+
+    // Preferred MAC offline -> picks fallbackSuperMacs (other Heltec Super-Node) over earlier C3 port!
+    const fallbackSuper = await resolveConductorPort({
+      explicitPort: "auto",
+      preferredMac: "90:70:69:84:D9:48",
+      fallbackSuperMacs: ["90:70:69:83:77:A8"],
+      listPorts: async () => ports,
+    });
+    expect(fallbackSuper).toEqual({
+      path: "/dev/cu.usbmodem11401",
+      reason: "super_fallback",
+      serialNumber: "9070698377A8",
+    });
   });
 });

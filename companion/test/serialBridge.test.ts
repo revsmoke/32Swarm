@@ -409,4 +409,112 @@ describe("SerialConductorTransport", () => {
 
     await transport.close();
   });
+
+  it("fails over when preferredMac unplugs and auto-reclaims preferredMac with conductor_demote when replugged", async () => {
+    vi.useFakeTimers();
+    const opened: Array<{ path: string; port: FakeSerialPort }> = [];
+    let currentResolved: { path: string; reason: "preferred_mac" | "auto_first" } | null = {
+      path: "/dev/cu.usbmodem11301",
+      reason: "preferred_mac",
+    };
+
+    const transport = new SerialConductorTransport({
+      portPath: "auto",
+      heartbeatMs: 60000,
+      reconnectDelayMs: 400,
+      preferredWatchMs: 500,
+      portResolver: async () => currentResolved,
+      portFactory: (path) => {
+        const p = new FakeSerialPort();
+        opened.push({ path, port: p });
+        return p;
+      },
+    });
+
+    // 1. Starts connected on preferred Heltec port
+    await vi.advanceTimersByTimeAsync(0);
+    expect(opened.map((o) => o.path)).toEqual(["/dev/cu.usbmodem11301"]);
+    opened[0]!.port.open();
+    expect(transport.isUsbConnectedToPreferred()).toBe(true);
+
+    // 2. Preferred unplugs -> fails over to fallback C3 board /dev/cu.usbmodem11201
+    currentResolved = { path: "/dev/cu.usbmodem11201", reason: "auto_first" };
+    opened[0]!.port.emit("close");
+    await vi.advanceTimersByTimeAsync(400);
+    expect(opened.map((o) => o.path)).toEqual([
+      "/dev/cu.usbmodem11301",
+      "/dev/cu.usbmodem11201",
+    ]);
+    opened[1]!.port.open();
+    expect(transport.isUsbConnectedToPreferred()).toBe(false);
+
+    // 3. Preferred plugs back in (even on a renumbered USB port!) -> watchdog sends conductor_demote to fallback & reclaims!
+    currentResolved = { path: "/dev/cu.usbmodem14201", reason: "preferred_mac" };
+    await vi.advanceTimersByTimeAsync(500);
+    expect(opened[1]!.port.written).toContain('{"type":"conductor_demote"}\n');
+    expect(opened[1]!.port.closed).toBe(true);
+    expect(opened.map((o) => o.path)).toEqual([
+      "/dev/cu.usbmodem11301",
+      "/dev/cu.usbmodem11201",
+      "/dev/cu.usbmodem14201",
+    ]);
+    opened[2]!.port.open();
+    expect(transport.isUsbConnectedToPreferred()).toBe(true);
+
+    await transport.close();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("yields fallback USB to Wi-Fi Conductor with conductor_demote, ignores fallback while active, and reclaims USB on preferred plug-in", async () => {
+    vi.useFakeTimers();
+    const opened: Array<{ path: string; port: FakeSerialPort }> = [];
+    let currentResolved: { path: string; reason: "preferred_mac" | "auto_first" } | null = {
+      path: "/dev/cu.usbmodem11201",
+      reason: "auto_first",
+    };
+
+    const transport = new SerialConductorTransport({
+      portPath: "auto",
+      heartbeatMs: 60000,
+      reconnectDelayMs: 400,
+      preferredWatchMs: 500,
+      portResolver: async () => currentResolved,
+      portFactory: (path) => {
+        const p = new FakeSerialPort();
+        opened.push({ path, port: p });
+        return p;
+      },
+    });
+
+    await vi.advanceTimersByTimeAsync(0);
+    opened[0]!.port.open();
+    expect(opened[0]!.path).toBe("/dev/cu.usbmodem11201");
+
+    // Wi-Fi Conductor checks in -> demotes & closes fallback USB port!
+    transport.yieldToWifiConductor("90:70:69:84:D9:48", 2000);
+    expect(opened[0]!.port.written).toContain('{"type":"conductor_demote"}\n');
+    expect(opened[0]!.port.closed).toBe(true);
+    expect(transport.isWifiConductorActive()).toBe(true);
+    expect(transport.status()).toMatchObject({
+      connected: true,
+      port: "wifi (D9:48)",
+      wifiConductorActive: true,
+    });
+
+    // Watchdog runs while Wi-Fi is active -> does NOT reconnect to fallback C3!
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(opened).toHaveLength(1);
+
+    // Preferred plugs back into USB -> immediately reclaims USB priority over Wi-Fi!
+    currentResolved = { path: "/dev/cu.usbmodem11301", reason: "preferred_mac" };
+    await vi.advanceTimersByTimeAsync(500);
+    expect(transport.isWifiConductorActive()).toBe(false);
+    expect(opened).toHaveLength(2);
+    expect(opened[1]!.path).toBe("/dev/cu.usbmodem11301");
+    opened[1]!.port.open();
+    expect(transport.isUsbConnectedToPreferred()).toBe(true);
+
+    await transport.close();
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });

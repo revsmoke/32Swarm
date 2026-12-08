@@ -433,6 +433,29 @@ void test_micro_message_parse_and_node_overlay(void) {
     TEST_ASSERT_EQUAL_INT(static_cast<int>(SwarmGesture::None), static_cast<int>(out.gesture));
 }
 
+void test_conductor_demote_command_and_state(void) {
+    DaemonCommand cmd;
+    TEST_ASSERT_TRUE(parseDaemonCommand("{\"type\":\"conductor_demote\"}", cmd));
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(DaemonCmdType::ConductorDemote), static_cast<int>(cmd.type));
+
+    const uint8_t selfMac[6] = {0xB8, 0xF8, 0x62, 0x37, 0x52, 0xD0};
+    SwarmNodeState node;
+    node.init(selfMac);
+
+    // Already Satellite -> returns false
+    TEST_ASSERT_FALSE(node.demoteToSatellite());
+    TEST_ASSERT_FALSE(node.isConductor());
+
+    // Promote to Conductor -> demoteToSatellite() returns true and immediately demotes
+    node.onUsbDaemonHeartbeat(1000, true, 10);
+    TEST_ASSERT_TRUE(node.isConductor());
+    TEST_ASSERT_TRUE(node.demoteToSatellite());
+    TEST_ASSERT_FALSE(node.isConductor());
+
+    // Second call returns false
+    TEST_ASSERT_FALSE(node.demoteToSatellite());
+}
+
 int main(int argc, char** argv) {
     (void)argc;
     (void)argv;
@@ -456,6 +479,7 @@ int main(int argc, char** argv) {
     RUN_TEST(test_node_local_button_gestures);
     RUN_TEST(test_node_packet_builders);
     RUN_TEST(test_micro_message_parse_and_node_overlay);
+    RUN_TEST(test_conductor_demote_command_and_state);
 
     return UNITY_END();
 }

@@ -19,7 +19,8 @@ namespace {
 
 constexpr size_t SERIAL_LINE_MAX = 384;
 constexpr uint32_t BEACON_MS = 1000, SELF_SEEN_MS = 2000, SUPER_HB_MS = 5000;
-constexpr uint32_t BATT_READ_MS = 15000, RENDER_MS = 50, TOAST_MS = 2000, IDENTIFY_MS = 6000;
+constexpr uint32_t BATT_READ_MS = 15000, RENDER_MS = 50, TOAST_MS = 2000;
+constexpr uint32_t IDENTIFY_MS = 6000, WIFI_CND_TTL_MS = 12000;
 
 core::ButtonDetector gButton;
 core::SwarmNodeState gNode;
@@ -35,18 +36,16 @@ char gSerialBuf[SERIAL_LINE_MAX];
 size_t gSerialLen = 0;
 uint32_t gLastBeaconMs = 0, gLastSelfSeenMs = 0, gLastSuperHbMs = 0;
 uint32_t gLastBattMs = 0, gLastRenderMs = 0, gLedFlashUntilMs = 0;
-uint32_t gLocalTickDelta = 0, gToastUntilMs = 0, gIdentifyStartMs = 0;
+uint32_t gLocalTickDelta = 0, gToastUntilMs = 0, gIdentifyStartMs = 0, gLastWifiPromoteMs = 0;
 uint8_t gBattPct = core::LORA_BATT_UNKNOWN;
 uint16_t gBattMv = 0, gLastRxSeq = 0;
-bool gHasLoraLink = false, gHasLastRxSeq = false, gIdentifyActive = false;
+bool gHasLoraLink = false, gHasLastRxSeq = false, gIdentifyActive = false, gWifiConductorActive = false;
 int gLastLoraRssi = 0;
 float gLastLoraSnr = 0.0f;
 char gTicker[32] = "", gToast[24] = "";
 
-void triggerIdentify(uint32_t nowMs) {
-    gIdentifyActive = true;
-    gIdentifyStartMs = nowMs;
-}
+bool isAnyConductor() { return gNode.isConductor() || gWifiConductorActive; }
+void triggerIdentify(uint32_t nowMs) { gIdentifyActive = true; gIdentifyStartMs = nowMs; }
 
 void emitSelfSeen(uint32_t nowMs) {
     char json[224];
@@ -55,20 +54,23 @@ void emitSelfSeen(uint32_t nowMs) {
     Serial.println(json);
 }
 
+void onUsbActivated(uint32_t nowMs, bool hasTick, uint32_t tick) {
+    if (gWifi.isStaActive()) {
+        gWifi.disconnectAndRestoreChannel(heltec::SWARM_WIFI_CHANNEL);
+    }
+    gWifiConductorActive = false;
+    const bool wasCnd = gNode.isConductor();
+    gNode.onUsbDaemonHeartbeat(nowMs, hasTick, tick);
+    if (hasTick) gLocalTickDelta = 0;
+    if (!wasCnd) { emitSelfSeen(nowMs); gLastSelfSeenMs = nowMs; }
+}
+
 void handleSuperCommand(const core::SuperDaemonCommand& scmd, uint32_t nowMs) {
     if (scmd.type == core::SuperDaemonCmdType::SessionSync) {
         const core::SwarmMood mood = scmd.hasMood ? scmd.mood : core::SwarmMood::Idle;
         gSessions.upsertSession(scmd.sid, scmd.slot, mood, scmd.label, scmd.subtext, nowMs);
-        core::LoraSwarmPacket pkt{};
-        pkt.type = static_cast<uint8_t>(core::LoraMsgType::SessionSync);
-        pkt.slot = scmd.slot;
-        pkt.mood = static_cast<uint8_t>(mood);
-        pkt.battPct = gBattPct;
-        pkt.battMv = gBattMv;
-        core::copyCString(scmd.sid, pkt.sid, sizeof(pkt.sid));
-        core::copyCString(scmd.label, pkt.label, sizeof(pkt.label));
-        core::copyCString(scmd.subtext, pkt.subtext, sizeof(pkt.subtext));
-        gLoraTx.enqueue(pkt, gNode.selfMac());
+        s3relay::enqueueSessionSyncLora(gLoraTx, gNode.selfMac(), scmd.sid, scmd.slot, mood,
+                                        scmd.label, scmd.subtext, gBattPct, gBattMv);
         std::snprintf(gTicker, sizeof(gTicker), "TX %s %s", scmd.label, core::moodToString(mood));
     } else if (scmd.type == core::SuperDaemonCmdType::SessionRemove) {
         gSessions.removeSession(scmd.sid);
@@ -95,22 +97,25 @@ void handleSuperCommand(const core::SuperDaemonCommand& scmd, uint32_t nowMs) {
     }
 }
 
-void handleDaemonLine(const char* line, uint32_t nowMs) {
+void executeCommandLine(const char* line, uint32_t nowMs, bool fromUsb) {
     core::SuperDaemonCommand scmd;
     if (core::parseSuperDaemonCommand(line, scmd)) {
-        const bool wasCnd = gNode.isConductor();
-        gNode.onUsbDaemonHeartbeat(nowMs, false, 0);
-        if (!wasCnd) { emitSelfSeen(nowMs); gLastSelfSeenMs = nowMs; }
+        if (fromUsb) onUsbActivated(nowMs, false, 0);
         handleSuperCommand(scmd, nowMs);
         return;
     }
 
     core::DaemonCommand cmd;
     if (!core::parseDaemonCommand(line, cmd)) return;
-    const bool wasCnd = gNode.isConductor();
-    gNode.onUsbDaemonHeartbeat(nowMs, cmd.hasTick, cmd.tick);
-    if (cmd.hasTick) gLocalTickDelta = 0;
-    if (!wasCnd) { emitSelfSeen(nowMs); gLastSelfSeenMs = nowMs; }
+    if (cmd.type == core::DaemonCmdType::ConductorDemote) {
+        if (gNode.demoteToSatellite() || gWifiConductorActive) {
+            gWifiConductorActive = false;
+            gLocalTickDelta = 0;
+            Serial.println("# Demoted to super_satellite (daemon)");
+        }
+        return;
+    }
+    if (fromUsb) onUsbActivated(nowMs, cmd.hasTick, cmd.tick);
 
     if (cmd.type == core::DaemonCmdType::ConductorHello) {
         gEspNow.broadcastPacket(gNode.buildBeaconPacket(nowMs));
@@ -120,7 +125,7 @@ void handleDaemonLine(const char* line, uint32_t nowMs) {
             gNode.applyStateUpdate(cmd.slot, cmd.hasSlot, cmd.mood, cmd.hasMood, cmd.label, cmd.hasLabel,
                                    cmd.subtext, cmd.hasSubtext, cmd.hasIdentify && cmd.identify, nowMs);
             if (cmd.hasIdentify && cmd.identify) triggerIdentify(nowMs);
-        } else {
+        } else if (gNode.isConductor()) {
             gEspNow.broadcastReliably(gNode.buildStateUpdatePacket(
                 cmd.mac, cmd.hasSlot ? cmd.slot : 0, cmd.hasMood ? cmd.mood : core::SwarmMood::Idle,
                 cmd.hasLabel ? cmd.label : "", cmd.hasSubtext ? cmd.subtext : "",
@@ -130,9 +135,11 @@ void handleDaemonLine(const char* line, uint32_t nowMs) {
         gNode.applyStateUpdate(0, false, cmd.mood, true, cmd.label, cmd.hasLabel,
                                cmd.subtext, cmd.hasSubtext, cmd.hasIdentify && cmd.identify, nowMs);
         if (cmd.hasIdentify && cmd.identify) triggerIdentify(nowMs);
-        gEspNow.broadcastReliably(gNode.buildStateUpdatePacket(
-            core::BROADCAST_MAC, 0, cmd.mood, cmd.hasLabel ? cmd.label : "",
-            cmd.hasSubtext ? cmd.subtext : "", cmd.hasIdentify && cmd.identify, nowMs));
+        if (gNode.isConductor()) {
+            gEspNow.broadcastReliably(gNode.buildStateUpdatePacket(
+                core::BROADCAST_MAC, 0, cmd.mood, cmd.hasLabel ? cmd.label : "",
+                cmd.hasSubtext ? cmd.subtext : "", cmd.hasIdentify && cmd.identify, nowMs));
+        }
     } else if (cmd.type == core::DaemonCmdType::MicroMessage) {
         const uint8_t sec = core::clampMicroMsgSeconds(cmd.hasDurationMs ? cmd.durationMs : 8000u);
         const char* title = cmd.hasLabel ? cmd.label : "MSG";
@@ -141,12 +148,22 @@ void handleDaemonLine(const char* line, uint32_t nowMs) {
         const bool isBcast = core::isBroadcastMac(cmd.mac);
         if (isSelf || isBcast) gNode.triggerMicroMessage(title, cmd.subtext, static_cast<uint32_t>(sec) * 1000u, nowMs);
         if (!isSelf || isBcast) {
-            gEspNow.broadcastReliably(gNode.buildMicroMessagePacket(cmd.mac, title, cmd.subtext, mood, sec, nowMs));
+            if (gNode.isConductor()) {
+                gEspNow.broadcastReliably(gNode.buildMicroMessagePacket(cmd.mac, title, cmd.subtext, mood, sec, nowMs));
+            }
             gLoraTx.enqueuePrebuilt(core::buildMicroMessageLoraPacket(
                 gNode.selfMac(), cmd.mac, title, cmd.subtext, mood, sec, gLoraTx.nextSeq()));
             std::snprintf(gTicker, sizeof(gTicker), "MSG %s", title);
         }
     }
+}
+
+void handleUsbLine(const char* line, uint32_t nowMs) { executeCommandLine(line, nowMs, true); }
+void handleWifiCmd(const char* line, uint32_t nowMs) { executeCommandLine(line, nowMs, false); }
+
+void forwardUpstreamEvent(const char* json) {
+    if (gNode.isConductor()) Serial.println(json);
+    else if (gWifiConductorActive && gWifi.isConnected()) gWifi.postEvent(json);
 }
 
 void pollLora(uint32_t nowMs) {
@@ -177,17 +194,17 @@ void pollLora(uint32_t nowMs) {
         }
         return;
     }
-    if (gNode.isConductor()) {
+    if (isAnyConductor()) {
         char json[224];
         if (type == core::LoraMsgType::SuperHeartbeat) {
             core::formatSuperSeenJson(json, sizeof(json), rx.packet.srcMac, false, rx.rssi, rx.snr,
                                       rx.packet.battPct, rx.packet.battMv, rx.packet.slot, nowMs);
-            Serial.println(json);
+            forwardUpstreamEvent(json);
             std::snprintf(gTicker, sizeof(gTicker), "SAT %ddBm SNR %.1f", rx.rssi, static_cast<double>(rx.snr));
         } else if (type == core::LoraMsgType::RemoteAction) {
             const auto act = static_cast<core::RemoteAction>(rx.packet.action);
             core::formatRemoteActionJson(json, sizeof(json), rx.packet.srcMac, rx.packet.sid, act, rx.rssi, rx.snr);
-            Serial.println(json);
+            forwardUpstreamEvent(json);
             std::snprintf(gTicker, sizeof(gTicker), "ACT %s %s", core::actionToString(act), rx.packet.sid);
         }
     } else {
@@ -231,7 +248,7 @@ void setup() {
 
 void loop() {
     const uint32_t nowMs = millis();
-    s3relay::pollSerialLines(gSerialBuf, SERIAL_LINE_MAX, gSerialLen, handleDaemonLine, nowMs);
+    s3relay::pollSerialLines(gSerialBuf, SERIAL_LINE_MAX, gSerialLen, handleUsbLine, nowMs);
     s3relay::relayEspNowToSerial(gEspNow, gC3Peers, gNode.selfMac(), gNode.isConductor(), nowMs);
     pollLora(nowMs);
     if (gLoraTx.pump(gLora, nowMs)) gLedFlashUntilMs = nowMs + 80u;
@@ -246,7 +263,7 @@ void loop() {
     const core::ButtonEvent ev = gButton.update(heltec::isPrgButtonHigh(), nowMs);
     if (ev == core::ButtonEvent::SingleClick && gNode.isMicroMessageActive(nowMs)) {
         gNode.dismissMicroMessage();
-    } else if (ev != core::ButtonEvent::None && !gNode.isConductor()) {
+    } else if (ev != core::ButtonEvent::None && !isAnyConductor()) {
         const auto out = gSessions.handleButton(ev);
         if (out.action != core::RemoteAction::None) {
             core::LoraSwarmPacket pkt{};
@@ -275,8 +292,20 @@ void loop() {
         }
         if ((nowMs - gLastSelfSeenMs) >= SELF_SEEN_MS) { gLastSelfSeenMs = nowMs; emitSelfSeen(nowMs); }
     } else {
-        gWifi.pollSync(false, gSessions, nowMs);
-        if ((nowMs - gLastSuperHbMs) >= SUPER_HB_MS) {
+        WifiSyncOutcome syncOut;
+        gWifi.pollSync(false, gNode.selfMac(), gBattPct, gBattMv, gSessions, nowMs, syncOut, handleWifiCmd);
+        if (syncOut.promotedConductor) {
+            gWifiConductorActive = true;
+            gLastWifiPromoteMs = nowMs;
+            for (uint8_t i = 0; i < syncOut.changedCount; ++i) {
+                const auto* e = gSessions.entryAt(syncOut.changedIndices[i]);
+                if (e) s3relay::enqueueSessionSyncLora(gLoraTx, gNode.selfMac(), e->sid, e->slot,
+                                                       e->mood, e->label, e->subtext, gBattPct, gBattMv);
+            }
+        } else if (gWifiConductorActive && (nowMs - gLastWifiPromoteMs) >= WIFI_CND_TTL_MS) {
+            gWifiConductorActive = false;
+        }
+        if (!isAnyConductor() && (nowMs - gLastSuperHbMs) >= SUPER_HB_MS) {
             gLastSuperHbMs = nowMs;
             core::LoraSwarmPacket hb{};
             hb.type = static_cast<uint8_t>(core::LoraMsgType::SuperHeartbeat);
@@ -289,15 +318,14 @@ void loop() {
     const bool msgActive = gNode.isMicroMessageActive(nowMs);
     const bool msgBlip = msgActive && ((nowMs - gNode.microMsgStartMs()) < 1000u) &&
                          (((nowMs - gNode.microMsgStartMs()) % 250u) < 120u);
-    const bool ledOn = gIdentifyActive
-                           ? (((nowMs / 100u) % 2u) == 0u)
-                           : (msgBlip || (gSessions.hasAlertSession() && ((nowMs % 700u) < 220u)) || (nowMs < gLedFlashUntilMs));
-    heltec::setWhiteLed(ledOn);
+    heltec::setWhiteLed(gIdentifyActive ? (((nowMs / 100u) % 2u) == 0u)
+                                        : (msgBlip || (gSessions.hasAlertSession() && ((nowMs % 700u) < 220u)) ||
+                                           (nowMs < gLedFlashUntilMs)));
 
     if ((nowMs - gLastRenderMs) >= RENDER_MS) {
         gLastRenderMs = nowMs;
         SuperRenderStatus st{
-            gNode.isConductor(), gNode.isConductor(), gWifi.isConnected(), gLora.isReady(),
+            isAnyConductor(), gNode.isConductor(), gWifi.isConnected(), gLora.isReady(),
             gC3Peers.activeCount(nowMs), gLora.txCount(), gLora.rxCount(),
             gHasLoraLink, gLastLoraRssi, gLastLoraSnr, gBattPct, gIdentifyActive, msgActive,
             gNode.selfMac(), gNode.microMsgTitle(), gNode.microMsgText(),

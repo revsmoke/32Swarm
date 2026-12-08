@@ -299,6 +299,8 @@ bool parseDaemonCommand(const char* line, DaemonCommand& outCmd) {
                 outCmd.type = DaemonCmdType::BroadcastMood;
             } else if (std::strcmp(valBuf, "micro_message") == 0) {
                 outCmd.type = DaemonCmdType::MicroMessage;
+            } else if (std::strcmp(valBuf, "conductor_demote") == 0) {
+                outCmd.type = DaemonCmdType::ConductorDemote;
             } else {
                 outCmd.type = DaemonCmdType::Invalid;
             }
@@ -369,6 +371,8 @@ bool parseDaemonCommand(const char* line, DaemonCommand& outCmd) {
                 outCmd.hasMac = true;
             }
             return outCmd.hasSubtext || outCmd.hasLabel;
+        case DaemonCmdType::ConductorDemote:
+            return true;
         case DaemonCmdType::Invalid:
         default:
             return false;

@@ -108,6 +108,14 @@ bool SwarmNodeState::checkConductorTimeout(uint32_t nowMs) {
     return false;
 }
 
+bool SwarmNodeState::demoteToSatellite() {
+    if (role_ == SwarmRole::Conductor) {
+        role_ = SwarmRole::Satellite;
+        return true;
+    }
+    return false;
+}
+
 void SwarmNodeState::applyStateUpdate(uint8_t slot, bool hasSlot,
                                       SwarmMood mood, bool hasMood,
                                       const char* label, bool hasLabel,

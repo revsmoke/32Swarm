@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readJsonBody, sendJson } from "./httpUtils.js";
 import {
+  normalizeMac,
   parseConductorObject,
   shortWireSid,
   type DaemonCommand,
@@ -15,6 +16,10 @@ export interface RemoteRouteContext {
   sendCommand(cmd: DaemonCommand): void;
   onRemotePing?: (ev: LoraEventRecord) => void;
   nextTick(): number;
+  getPreferredConductorMac?: () => string;
+  isUsbConnectedToPreferred?: () => boolean;
+  yieldToWifiConductor?: (mac: string) => void;
+  drainWifiCommands?: () => Array<Record<string, unknown>>;
 }
 
 export function isAuthorizedBearer(req: IncomingMessage, expectedToken?: string): boolean {
@@ -97,7 +102,39 @@ export async function handleRemoteRoute(
       }
     }
 
-    sendJson(req, res, 200, { tick: ctx.nextTick(), sessions });
+    const parsedUrl = new URL(req.url ?? "/api/remote/sync", "http://127.0.0.1");
+    const reqMac = normalizeMac(parsedUrl.searchParams.get("mac") ?? "");
+    const prefMac = normalizeMac(ctx.getPreferredConductorMac?.() ?? "");
+    const usbPreferred = Boolean(ctx.isUsbConnectedToPreferred?.());
+
+    let promoteConductor = false;
+    let commands: Array<Record<string, unknown>> = [];
+
+    if (reqMac && prefMac && reqMac === prefMac && !usbPreferred) {
+      promoteConductor = true;
+      ctx.yieldToWifiConductor?.(reqMac);
+
+      const parseIntParam = (key: string, def: number, min: number, max: number) => {
+        const raw = parsedUrl.searchParams.get(key);
+        if (raw === null) return def;
+        const n = Number.parseInt(raw, 10);
+        return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : def;
+      };
+      ctx.store.onSuperSeen({
+        type: "super_seen",
+        mac: reqMac,
+        role: "super_conductor",
+        rssi: 0,
+        snr: 0,
+        battPct: parseIntParam("battPct", 255, 0, 255),
+        battMv: parseIntParam("battMv", 0, 0, 6000),
+        sessions: parseIntParam("sessions", sessions.length, 0, 32),
+        uptime: Math.floor(process.uptime() * 1000),
+      });
+      commands = ctx.drainWifiCommands?.() ?? [];
+    }
+
+    sendJson(req, res, 200, { tick: ctx.nextTick(), sessions, promoteConductor, commands });
     return true;
   }
 

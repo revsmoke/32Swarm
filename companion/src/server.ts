@@ -17,12 +17,13 @@ import {
 import { McpClientManager } from "./mcp/mcpClientManager.js";
 import { handleMcpClientRoute } from "./mcp/mcpClientRoutes.js";
 import { handleMcpRoute } from "./mcp/mcpRoutes.js";
-import { isSwarmMood, type ActivityEvent, type LoraEventRecord } from "./protocol.js";
+import { isSwarmMood, type ActivityEvent, type DaemonCommand, type LoraEventRecord } from "./protocol.js";
 import { NetworkAdminService } from "./networkAdmin.js";
 import { handleNetworkRoute } from "./networkRoutes.js";
 import { handleRemoteRoute } from "./remoteRoutes.js";
-import type { Transport } from "./serialBridge.js";
+import type { Transport, TransportStatus } from "./serialBridge.js";
 import { SwarmStore } from "./store.js";
+import { resyncSwarmStateToConductor, WifiCommandQueue } from "./wifiCommandQueue.js";
 
 export interface CompanionServerOptions {
   transport: Transport;
@@ -66,8 +67,39 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
       envAuthToken: options.authToken ?? "",
     });
   const mcpClients = new McpClientManager(options.mcpClientsPath);
+  const wifiCommandQueue = new WifiCommandQueue();
   let boundPort = requestedPort;
   let remoteTick = 0;
+  let resyncTimer: ReturnType<typeof setTimeout> | null = null;
+  let lastConnectedState = transport.status().connected;
+  let lastConnectedPort = transport.status().port;
+
+  const dispatchCommand = (cmd: DaemonCommand): void => {
+    transport.send(cmd);
+    if (transport.isWifiConductorActive?.()) {
+      wifiCommandQueue.enqueue(cmd);
+    }
+  };
+
+  const commandTransport: Transport = {
+    send: dispatchCommand,
+    onMessage: (cb) => transport.onMessage(cb),
+    ...(transport.onStatusChange ? { onStatusChange: (cb) => transport.onStatusChange!(cb) } : {}),
+    close: () => transport.close(),
+    status: () => transport.status(),
+  };
+
+  const scheduleResyncIfNeeded = (st: TransportStatus): void => {
+    const newlyActive = st.connected && (!lastConnectedState || st.port !== lastConnectedPort);
+    lastConnectedState = st.connected;
+    lastConnectedPort = st.port;
+    if (!newlyActive) return;
+    if (resyncTimer) clearTimeout(resyncTimer);
+    resyncTimer = setTimeout(() => {
+      resyncTimer = null;
+      resyncSwarmStateToConductor(store, dispatchCommand, st.port, logger);
+    }, 250);
+  };
 
   const wss = new WebSocketServer({ noServer: true });
   const clients = new Set<WebSocket>();
@@ -106,7 +138,7 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
 
   const demo = new SwarmDemoController(
     store,
-    (cmd) => transport.send(cmd),
+    dispatchCommand,
     options.demoIntervalMs ?? 3500,
     () => broadcastSnapshot(),
   );
@@ -125,13 +157,16 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
     }
     if (msg.type === "remote_action") {
       const actionRes = store.onRemoteAction(msg);
-      for (const cmd of actionRes.commands) transport.send(cmd);
+      for (const cmd of actionRes.commands) dispatchCommand(cmd);
       if (msg.action === "ping") options.onRemotePing?.(actionRes.event);
       return;
     }
     store.handleMessage(msg);
   });
-  const unsubStatus = transport.onStatusChange?.(() => broadcastSnapshot());
+  const unsubStatus = transport.onStatusChange?.((st) => {
+    scheduleResyncIfNeeded(st);
+    broadcastSnapshot();
+  });
   const unsubStore = store.subscribe((ev) => {
     if (ev.kind === "event" && ev.activityEvent) {
       logger?.(formatActivityLog(ev.activityEvent));
@@ -170,7 +205,7 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
         await handleMcpRoute(method, pathname, req, res, {
           store,
           demo,
-          transport,
+          transport: commandTransport,
           networkAdmin,
           repoRoot,
           port: boundPort,
@@ -186,7 +221,7 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
         await handleMcpClientRoute(method, pathname, req, res, {
           mcpClients,
           store,
-          transport,
+          transport: commandTransport,
           logger,
         })
       ) {
@@ -196,7 +231,7 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
       if (
         await handleNetworkRoute(method, pathname, req, res, {
           networkAdmin,
-          transport,
+          transport: commandTransport,
           store,
           port: boundPort,
           allowLan,
@@ -210,9 +245,13 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
         await handleRemoteRoute(method, pathname, req, res, {
           store,
           authToken: networkAdmin.getActiveAuthToken() || undefined,
-          sendCommand: (cmd) => transport.send(cmd),
+          sendCommand: dispatchCommand,
           onRemotePing: options.onRemotePing,
           nextTick: () => ++remoteTick,
+          getPreferredConductorMac: () => networkAdmin.getPreferredConductorMac(),
+          isUsbConnectedToPreferred: () => Boolean(transport.isUsbConnectedToPreferred?.()),
+          yieldToWifiConductor: (mac) => transport.yieldToWifiConductor?.(mac),
+          drainWifiCommands: () => wifiCommandQueue.drain(),
         })
       ) {
         return;
@@ -261,9 +300,9 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
             sessionId: result.session.sessionId,
           });
           if (body.releaseSession === true) {
-            transport.send(store.buildSessionRemoveCommand(result.session.sessionId));
+            dispatchCommand(store.buildSessionRemoveCommand(result.session.sessionId));
           } else {
-            transport.send(store.buildSessionSyncCommand(result.session));
+            dispatchCommand(store.buildSessionSyncCommand(result.session));
           }
           sendJson(req, res, 200, { ok: true, virtual: true, session: result.session });
           return;
@@ -277,11 +316,11 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
           subtext: result.board.subtext,
           ...(result.board.sessionId ? { sessionId: result.board.sessionId } : {}),
         });
-        transport.send(result.command);
+        dispatchCommand(result.command);
         if (body.releaseSession === true && typeof body.sessionId === "string") {
-          transport.send(store.buildSessionRemoveCommand(body.sessionId));
+          dispatchCommand(store.buildSessionRemoveCommand(body.sessionId));
         } else if (result.session) {
-          transport.send(store.buildSessionSyncCommand(result.session));
+          dispatchCommand(store.buildSessionSyncCommand(result.session));
         }
         sendJson(req, res, 200, { ok: true, board: result.board });
         return;
@@ -331,9 +370,9 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
             sessionId: result.session.sessionId,
           });
           if (translated.releaseSession) {
-            transport.send(store.buildSessionRemoveCommand(result.session.sessionId));
+            dispatchCommand(store.buildSessionRemoveCommand(result.session.sessionId));
           } else {
-            transport.send(store.buildSessionSyncCommand(result.session));
+            dispatchCommand(store.buildSessionSyncCommand(result.session));
           }
           sendJson(req, res, 200, { ok: true, virtual: true, session: result.session });
           return;
@@ -348,17 +387,24 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
           subtext: result.board.subtext,
           ...(translated.sessionId ? { sessionId: translated.sessionId } : {}),
         });
-        transport.send(result.command);
+        dispatchCommand(result.command);
         if (translated.releaseSession && translated.sessionId) {
-          transport.send(store.buildSessionRemoveCommand(translated.sessionId));
+          dispatchCommand(store.buildSessionRemoveCommand(translated.sessionId));
         } else if (result.session) {
-          transport.send(store.buildSessionSyncCommand(result.session));
+          dispatchCommand(store.buildSessionSyncCommand(result.session));
         }
         sendJson(req, res, 200, { ok: true, board: result.board });
         return;
       }
 
-      if (await handleBoardRoute(method, pathname, req, res, { store, demo, transport, logger })) {
+      if (
+        await handleBoardRoute(method, pathname, req, res, {
+          store,
+          demo,
+          transport: commandTransport,
+          logger,
+        })
+      ) {
         return;
       }
 
@@ -416,6 +462,11 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
     async close() {
       demo.stop();
       clearInterval(pruneTimer);
+      if (resyncTimer) {
+        clearTimeout(resyncTimer);
+        resyncTimer = null;
+      }
+      wifiCommandQueue.clear();
       unsubTransport();
       unsubStatus?.();
       unsubStore();

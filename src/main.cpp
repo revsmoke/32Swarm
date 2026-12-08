@@ -78,6 +78,14 @@ void handleDaemonLine(const char* line, uint32_t nowMs) {
     core::DaemonCommand cmd;
     if (!core::parseDaemonCommand(line, cmd)) return;
 
+    if (cmd.type == core::DaemonCmdType::ConductorDemote) {
+        if (gState.demoteToSatellite()) {
+            gLocalTickDelta = 0;
+            Serial.println("# Demoted to satellite (daemon)");
+        }
+        return;
+    }
+
     const bool wasConductor = gState.isConductor();
     gState.onUsbDaemonHeartbeat(nowMs, cmd.hasTick, cmd.tick);
     if (cmd.hasTick) {

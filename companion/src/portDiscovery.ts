@@ -6,15 +6,18 @@ export interface SerialPortInfoLike {
   serialNumber?: string;
 }
 
+export type ResolvePortReason = "explicit" | "preferred_mac" | "super_fallback" | "auto_first";
+
 export interface ResolvedConductorPort {
   path: string;
-  reason: "explicit" | "preferred_mac" | "auto_first";
+  reason: ResolvePortReason;
   serialNumber?: string;
 }
 
 export interface ResolveConductorPortOptions {
   explicitPort?: string;
   preferredMac?: string;
+  fallbackSuperMacs?: string[];
   listPorts?: () => Promise<SerialPortInfoLike[]>;
 }
 
@@ -26,6 +29,15 @@ export function normalizeMacSerialPath(portPath: string): string {
 
 function stripMacHex(value: string): string {
   return value.replace(/[^0-9a-f]/gi, "").toUpperCase();
+}
+
+function matchesMacSerial(serialNumber: string, targetMac: string): boolean {
+  const sn = serialNumber.trim();
+  const target = targetMac.trim();
+  if (!sn || !target) return false;
+  if (sn.toUpperCase() === target.toUpperCase()) return true;
+  const targetHex = stripMacHex(target);
+  return targetHex.length === 12 && stripMacHex(sn) === targetHex;
 }
 
 export async function listEspressifUsbPorts(
@@ -69,18 +81,23 @@ export async function resolveConductorPort(
 
   const prefRaw = options.preferredMac?.trim() ?? "";
   if (prefRaw) {
-    const prefHex = stripMacHex(prefRaw);
-    const prefUpper = prefRaw.toUpperCase();
-    const match = boards.find((b) => {
-      const sn = b.serialNumber.trim();
-      if (!sn) return false;
-      if (sn.toUpperCase() === prefUpper) return true;
-      return prefHex.length === 12 && stripMacHex(sn) === prefHex;
-    });
+    const match = boards.find((b) => matchesMacSerial(b.serialNumber, prefRaw));
     if (match) {
       return {
         path: match.path,
         reason: "preferred_mac",
+        serialNumber: match.serialNumber,
+      };
+    }
+  }
+
+  const fallbackMacs = (options.fallbackSuperMacs ?? []).map((m) => m.trim()).filter(Boolean);
+  for (const mac of fallbackMacs) {
+    const match = boards.find((b) => matchesMacSerial(b.serialNumber, mac));
+    if (match) {
+      return {
+        path: match.path,
+        reason: "super_fallback",
         serialNumber: match.serialNumber,
       };
     }

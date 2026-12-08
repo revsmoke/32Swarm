@@ -68,7 +68,8 @@ enum class DaemonCmdType : uint8_t {
     ConductorHello,
     SetBoard,
     BroadcastMood,
-    MicroMessage
+    MicroMessage,
+    ConductorDemote
 };
 
 struct DaemonCommand {
