@@ -166,12 +166,12 @@ function createBoardCard(board) {
       <input class="meta-input" name="subtext" maxlength="19" placeholder="Subtext" aria-label="Subtext" />
     </form>
 
+    <select class="swap-select" data-action="swap" aria-label="Swap board session"></select>
+
     <div class="card-actions">
       <button type="button" class="btn btn-primary" data-action="apply">Apply</button>
       <button type="button" class="btn" data-action="identify">Identify Board</button>
     </div>
-
-    <select class="swap-select" data-action="swap" aria-label="Swap board session"></select>
   `;
 
   const mac = board.mac;
