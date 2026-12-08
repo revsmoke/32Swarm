@@ -7,54 +7,55 @@
   <title>32Swarm — Mission Control</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2305070a'/%3E%3Crect x='7' y='11' width='6' height='9' rx='2' fill='%23f2f8ff'/%3E%3Crect x='19' y='11' width='6' height='9' rx='2' fill='%23f2f8ff'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="/style.css" />
+  <link rel="stylesheet" href="/console-panels.css" />
 </head>
 <body>
   <div class="shell">
-    <header class="topbar">
-      <div class="brand">
-        <span class="brand-mark" aria-hidden="true"></span>
-        <div>
-          <h1>32Swarm</h1>
-          <p class="subtitle">Mission Control · Physical &amp; Virtual Swarm Faces (OLED display boards) · HUD adds mood colors; physical OLEDs are monochrome white.</p>
+    <header class="command-deck">
+      <div class="topbar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <div>
+            <h1>32Swarm</h1>
+            <p class="subtitle">Mission Control · Physical &amp; Virtual Swarm Faces (OLED display boards) · HUD adds mood colors; physical OLEDs are monochrome white.</p>
+          </div>
+        </div>
+
+        <div class="topbar-controls">
+          <div id="connection-badge" class="status-pill status-offline" role="status" aria-live="polite">
+            <span class="dot"></span>
+            <span id="connection-text">Connecting…</span>
+          </div>
+
+          <button
+            id="demo-toggle"
+            type="button"
+            class="btn btn-primary"
+            aria-pressed="false"
+          >
+            Start Demo
+          </button>
+
+          <button
+            id="reset-idle-btn"
+            type="button"
+            class="btn"
+            title="Clear sessions and reset all boards to idle"
+          >
+            Reset Idle
+          </button>
+
+          <div class="broadcast-group" role="group" aria-label="Broadcast Mood">
+            <span class="group-label">Broadcast</span>
+            <button type="button" class="btn btn-ghost" data-broadcast="idle">All Idle</button>
+            <button type="button" class="btn btn-ghost" data-broadcast="thinking">All Thinking</button>
+            <button type="button" class="btn btn-ghost" data-broadcast="done">All Done</button>
+            <button type="button" class="btn btn-ghost" data-broadcast="sleep">All Sleep</button>
+          </div>
         </div>
       </div>
 
-      <div class="topbar-controls">
-        <div id="connection-badge" class="status-pill status-offline" role="status" aria-live="polite">
-          <span class="dot"></span>
-          <span id="connection-text">Connecting…</span>
-        </div>
-
-        <button
-          id="demo-toggle"
-          type="button"
-          class="btn btn-primary"
-          aria-pressed="false"
-        >
-          Start Demo
-        </button>
-
-        <button
-          id="reset-idle-btn"
-          type="button"
-          class="btn"
-          title="Clear sessions and reset all boards to idle"
-        >
-          Reset Idle
-        </button>
-
-        <div class="broadcast-group" role="group" aria-label="Broadcast Mood">
-          <span class="group-label">Broadcast</span>
-          <button type="button" class="btn btn-ghost" data-broadcast="idle">All Idle</button>
-          <button type="button" class="btn btn-ghost" data-broadcast="thinking">All Thinking</button>
-          <button type="button" class="btn btn-ghost" data-broadcast="done">All Done</button>
-          <button type="button" class="btn btn-ghost" data-broadcast="sleep">All Sleep</button>
-        </div>
-      </div>
-    </header>
-
-    <main>
-      <section class="panel msg-bar-panel" aria-label="Send Micro-Message">
+      <section class="msg-bar-panel" aria-label="Send Micro-Message">
         <form id="msg-form" class="msg-bar" autocomplete="off">
           <span class="group-label">Micro-Message</span>
           <select id="msg-target" class="meta-input msg-target" aria-label="Message Target">
@@ -72,6 +73,9 @@
           <span id="msg-status" class="mono-meta msg-status" role="status" aria-live="polite"></span>
         </form>
       </section>
+    </header>
+
+    <main>
 
       <section class="section-header">
         <h2>Active Swarm Nodes</h2>
