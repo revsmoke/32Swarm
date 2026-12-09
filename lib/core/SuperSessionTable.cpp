@@ -220,4 +220,22 @@ SuperButtonOutcome SuperSessionTable::handleButton(ButtonEvent ev) {
     return out;
 }
 
+SessionPageWindow computeSessionPage(size_t totalCount, size_t pageSize,
+                                     uint32_t nowMs, uint32_t pageIntervalMs) {
+    SessionPageWindow win{};
+    if (totalCount == 0 || pageSize == 0) {
+        return win;
+    }
+    win.pageCount = (totalCount + pageSize - 1u) / pageSize;
+    if (win.pageCount > 1u && pageIntervalMs > 0u) {
+        win.pageIndex = static_cast<size_t>((nowMs / pageIntervalMs) % win.pageCount);
+    } else {
+        win.pageIndex = 0u;
+    }
+    win.startIndex = win.pageIndex * pageSize;
+    const size_t remaining = (win.startIndex < totalCount) ? (totalCount - win.startIndex) : 0u;
+    win.visibleCount = (remaining < pageSize) ? remaining : pageSize;
+    return win;
+}
+
 } // namespace core

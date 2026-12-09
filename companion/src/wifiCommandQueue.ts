@@ -1,12 +1,12 @@
 import { serializeDaemonCommand, type DaemonCommand } from "./protocol.js";
 import type { SwarmStore } from "./store.js";
+import { collectSuperSyncCommands } from "./superBoardSync.js";
 
 const WIFI_FORWARDABLE_TYPES = new Set<DaemonCommand["type"]>([
   "set_board",
   "broadcast_mood",
   "super_identify",
   "micro_message",
-  "session_sync",
 ]);
 
 export function resyncSwarmStateToConductor(
@@ -29,8 +29,8 @@ export function resyncSwarmStateToConductor(
       });
     }
   }
-  for (const s of store.getAllSessions()) {
-    dispatch(store.buildSessionSyncCommand(s));
+  for (const cmd of collectSuperSyncCommands(store)) {
+    dispatch(cmd);
   }
 }
 

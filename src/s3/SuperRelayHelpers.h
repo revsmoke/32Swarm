@@ -14,9 +14,10 @@ namespace s3relay {
 
 class LoraTxQueue {
 public:
-    static constexpr size_t CAPACITY = 12;
+    static constexpr size_t CAPACITY = 16;
     static constexpr uint32_t TX_GAP_MS = 180;
 
+    bool isEmpty() const { return head_ == tail_; }
     uint16_t nextSeq() { return ++seq_; }
 
     void enqueuePrebuilt(const core::LoraSwarmPacket& pkt) {

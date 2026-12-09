@@ -111,8 +111,9 @@ void SuperOledRenderer::drawConductorDashboard(const core::SuperSessionTable& se
     u8g2_.drawStr(heltec::OLED_WIDTH - u8g2_.getStrWidth(buf), 8, buf);
     u8g2_.drawHLine(0, 10, heltec::OLED_WIDTH);
 
+    const auto page = core::computeSessionPage(sessions.count(), 4, nowMs, 3500u);
     if (sessions.count() > 0) {
-        drawSessionRows(sessions, 20, 4);
+        drawSessionRows(sessions, 20, 4, nowMs);
     } else {
         drawFace(core::SwarmMood::Idle, 4, 14, nowMs);
         u8g2_.setFont(u8g2_font_6x10_tf);
@@ -123,14 +124,25 @@ void SuperOledRenderer::drawConductorDashboard(const core::SuperSessionTable& se
 
     u8g2_.drawHLine(0, 53, heltec::OLED_WIDTH);
     u8g2_.setFont(u8g2_font_5x7_tf);
+    const size_t maxTickerChars = (page.pageCount > 1u) ? 21u : 25u;
     if (st.ticker && st.ticker[0] != '\0') {
-        clipStr(st.ticker, buf, sizeof(buf), 25);
+        clipStr(st.ticker, buf, sizeof(buf), maxTickerChars);
         u8g2_.drawStr(0, 62, buf);
     } else if (st.hasLoraLink) {
-        std::snprintf(buf, sizeof(buf), "SAT %ddBm SNR %.1f", st.lastLoraRssi, static_cast<double>(st.lastLoraSnr));
+        char linkBuf[32];
+        std::snprintf(linkBuf, sizeof(linkBuf), "SAT %ddBm SNR %.1f", st.lastLoraRssi, static_cast<double>(st.lastLoraSnr));
+        clipStr(linkBuf, buf, sizeof(buf), maxTickerChars);
         u8g2_.drawStr(0, 62, buf);
     } else {
-        u8g2_.drawStr(0, 62, st.loraReady ? "915MHz Listening..." : "Check LoRa FEM/SPI");
+        clipStr(st.loraReady ? "915MHz Listening..." : "Check LoRa FEM/SPI", buf, sizeof(buf), maxTickerChars);
+        u8g2_.drawStr(0, 62, buf);
+    }
+    if (page.pageCount > 1u) {
+        char pg[12];
+        std::snprintf(pg, sizeof(pg), "%u/%u",
+                      static_cast<unsigned>((page.pageIndex + 1u) & 0xFu),
+                      static_cast<unsigned>(page.pageCount & 0xFu));
+        u8g2_.drawStr(heltec::OLED_WIDTH - u8g2_.getStrWidth(pg), 62, pg);
     }
 }
 
@@ -142,11 +154,16 @@ void SuperOledRenderer::drawSatTopBar(const core::SuperSessionTable& sessions,
     if (n == 0) {
         u8g2_.drawStr(0, 8, "SUPER-SAT");
     } else {
-        const size_t shown = (n > 4) ? 4 : n;
-        for (size_t i = 0; i < shown; ++i) {
-            const auto* e = sessions.entryAt(i);
-            const int x = static_cast<int>(i) * 13;
-            const bool sel = (sessions.uiMode() != core::SuperUiMode::Overview) && (i == sessions.selectedIndex());
+        const size_t pillStart = (sessions.uiMode() == core::SuperUiMode::Overview)
+            ? core::computeSessionPage(n, 4, nowMs, 3500u).startIndex
+            : ((sessions.selectedIndex() / 4u) * 4u);
+        const size_t remaining = (pillStart < n) ? (n - pillStart) : 0u;
+        const size_t shown = (remaining > 4u) ? 4u : remaining;
+        for (size_t k = 0; k < shown; ++k) {
+            const size_t idx = pillStart + k;
+            const auto* e = sessions.entryAt(idx);
+            const int x = static_cast<int>(k) * 13;
+            const bool sel = (sessions.uiMode() != core::SuperUiMode::Overview) && (idx == sessions.selectedIndex());
             const bool alert = e && core::SuperSessionTable::isAlertMood(e->mood);
             if (sel) {
                 u8g2_.drawBox(x, 0, 11, 9);
@@ -158,15 +175,19 @@ void SuperOledRenderer::drawSatTopBar(const core::SuperSessionTable& sessions,
             if (alert && ((nowMs / 350u) % 2u == 0u)) {
                 std::snprintf(ch, sizeof(ch), "!");
             } else {
-                std::snprintf(ch, sizeof(ch), "%u", static_cast<unsigned>(i + 1));
+                std::snprintf(ch, sizeof(ch), "%u", static_cast<unsigned>(idx + 1u));
             }
             u8g2_.drawStr(x + 3, 8, ch);
             u8g2_.setDrawColor(1);
         }
-        if (n > 4) {
+        if (pillStart == 0u && n > 4u) {
             char plus[12];
             std::snprintf(plus, sizeof(plus), "+%u", static_cast<unsigned>((n - 4u) & 0xFFu));
             u8g2_.drawStr(53, 8, plus);
+        } else if (pillStart > 0u) {
+            char pg[12];
+            std::snprintf(pg, sizeof(pg), "p%u", static_cast<unsigned>(((pillStart / 4u) + 1u) & 0xFu));
+            u8g2_.drawStr(static_cast<int>(shown) * 13 + 1, 8, pg);
         }
     }
 
@@ -188,7 +209,7 @@ void SuperOledRenderer::drawSatelliteDeck(const core::SuperSessionTable& session
     drawSatTopBar(sessions, st, nowMs);
 
     if (sessions.uiMode() == core::SuperUiMode::Overview) {
-        drawSessionRows(sessions, 20, 4);
+        drawSessionRows(sessions, 20, 4, nowMs);
     } else {
         const auto* sel = sessions.selectedSession();
         if (!sel) {
@@ -226,6 +247,14 @@ void SuperOledRenderer::drawSatelliteDeck(const core::SuperSessionTable& session
         u8g2_.setDrawColor(1);
     } else if (sessions.count() == 0) {
         u8g2_.drawStr(6, 62, "Hold PRG: Ping Mac");
+    } else if (sessions.uiMode() == core::SuperUiMode::Overview && sessions.count() > 4u) {
+        const auto page = core::computeSessionPage(sessions.count(), 4, nowMs, 3500u);
+        u8g2_.drawStr(2, 62, "1x:Focus 2x:ACK");
+        char pg[12];
+        std::snprintf(pg, sizeof(pg), "%u/%u",
+                      static_cast<unsigned>((page.pageIndex + 1u) & 0xFu),
+                      static_cast<unsigned>(page.pageCount & 0xFu));
+        u8g2_.drawStr(heltec::OLED_WIDTH - u8g2_.getStrWidth(pg), 62, pg);
     } else {
         u8g2_.drawStr(2, 62, "1x:Next 2x:ACK Hold:Act");
     }
@@ -235,16 +264,18 @@ void SuperOledRenderer::drawSatelliteDeck(const core::SuperSessionTable& session
     }
 }
 
-void SuperOledRenderer::drawSessionRows(const core::SuperSessionTable& sessions, int startY, size_t maxRows) {
+void SuperOledRenderer::drawSessionRows(const core::SuperSessionTable& sessions, int startY,
+                                        size_t maxRows, uint32_t nowMs) {
     u8g2_.setFont(u8g2_font_5x7_tf);
-    const size_t n = (sessions.count() < maxRows) ? sessions.count() : maxRows;
-    for (size_t i = 0; i < n; ++i) {
-        const auto* e = sessions.entryAt(i);
+    const auto page = core::computeSessionPage(sessions.count(), maxRows, nowMs, 3500u);
+    for (size_t row = 0; row < page.visibleCount; ++row) {
+        const size_t idx = page.startIndex + row;
+        const auto* e = sessions.entryAt(idx);
         if (!e) continue;
-        const int y = startY + static_cast<int>(i) * 10;
+        const int y = startY + static_cast<int>(row) * 10;
         char prefix[6];
         if (e->slot > 0) std::snprintf(prefix, sizeof(prefix), "#%u", static_cast<unsigned>(e->slot));
-        else std::snprintf(prefix, sizeof(prefix), "V%u", static_cast<unsigned>(i + 1));
+        else std::snprintf(prefix, sizeof(prefix), "V%u", static_cast<unsigned>(idx + 1u));
         u8g2_.drawStr(0, y, prefix);
 
         char name[15];

@@ -33,6 +33,16 @@ struct SuperButtonOutcome {
     uint8_t slot = 0;
 };
 
+struct SessionPageWindow {
+    size_t pageIndex = 0;    // 0-based active page
+    size_t pageCount = 1;    // >= 1
+    size_t startIndex = 0;   // first entry index on this page
+    size_t visibleCount = 0; // number of entries on this page (0..pageSize)
+};
+
+SessionPageWindow computeSessionPage(size_t totalCount, size_t pageSize,
+                                     uint32_t nowMs, uint32_t pageIntervalMs = 3500u);
+
 class SuperSessionTable {
 public:
     SuperSessionTable() = default;

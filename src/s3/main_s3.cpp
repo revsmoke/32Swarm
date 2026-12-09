@@ -20,7 +20,7 @@ namespace {
 constexpr size_t SERIAL_LINE_MAX = 384;
 constexpr uint32_t BEACON_MS = 1000, SELF_SEEN_MS = 2000, SUPER_HB_MS = 5000;
 constexpr uint32_t BATT_READ_MS = 15000, RENDER_MS = 50, TOAST_MS = 2000;
-constexpr uint32_t IDENTIFY_MS = 6000, WIFI_CND_TTL_MS = 12000;
+constexpr uint32_t IDENTIFY_MS = 6000, WIFI_CND_TTL_MS = 12000, LORA_REFRESH_MS = 4000;
 
 core::ButtonDetector gButton;
 core::SwarmNodeState gNode;
@@ -37,6 +37,8 @@ size_t gSerialLen = 0;
 uint32_t gLastBeaconMs = 0, gLastSelfSeenMs = 0, gLastSuperHbMs = 0;
 uint32_t gLastBattMs = 0, gLastRenderMs = 0, gLedFlashUntilMs = 0;
 uint32_t gLocalTickDelta = 0, gToastUntilMs = 0, gIdentifyStartMs = 0, gLastWifiPromoteMs = 0;
+uint32_t gLastLoraRefreshMs = 0;
+size_t gLoraRefreshIdx = 0;
 uint8_t gBattPct = core::LORA_BATT_UNKNOWN;
 uint16_t gBattMv = 0, gLastRxSeq = 0;
 bool gHasLoraLink = false, gHasLastRxSeq = false, gIdentifyActive = false, gWifiConductorActive = false;
@@ -312,6 +314,17 @@ void loop() {
             hb.slot = static_cast<uint8_t>(gSessions.count());
             hb.battPct = gBattPct; hb.battMv = gBattMv;
             gLoraTx.enqueue(hb, gNode.selfMac());
+        }
+    }
+
+    if (isAnyConductor() && gSessions.count() > 0 && gLoraTx.isEmpty() &&
+        (nowMs - gLastLoraRefreshMs) >= LORA_REFRESH_MS) {
+        gLastLoraRefreshMs = nowMs;
+        const auto* e = gSessions.entryAt(gLoraRefreshIdx % gSessions.count());
+        ++gLoraRefreshIdx;
+        if (e) {
+            s3relay::enqueueSessionSyncLora(gLoraTx, gNode.selfMac(), e->sid, e->slot,
+                                            e->mood, e->label, e->subtext, gBattPct, gBattMv);
         }
     }
 

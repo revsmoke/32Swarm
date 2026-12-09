@@ -28,12 +28,13 @@ function px(ctx, x, y, w = 1, h = 1) {
 
 function collectSessions(boards, virtualSessions) {
   const list = [];
-  for (const b of boards) {
-    if (b.sessionId || b.label || b.mood !== "idle") {
+  const sortedBoards = [...boards].sort((a, b) => a.slot - b.slot);
+  for (const b of sortedBoards) {
+    if (b.online || b.sessionId || b.label || b.mood !== "idle") {
       list.push({
         slot: b.slot,
-        label: b.label || `Board #${b.slot}`,
-        subtext: b.subtext || "",
+        label: b.label || `Face #${b.slot}`,
+        subtext: b.subtext || "Ready",
         mood: b.mood || "idle",
         alert: b.mood === "needs_input" || b.mood === "error",
       });
@@ -187,15 +188,20 @@ function drawSuperConductor(ctx, node, boards, sessions, nowMs) {
   ctx.fillStyle = "#334155";
   px(ctx, 0, 11, W, 1);
 
+  const pageCount = Math.max(1, Math.ceil(sessions.length / 4));
+  const pageIdx = Math.floor(nowMs / 3500) % pageCount;
+
   if (sessions.length === 0) {
     ctx.fillStyle = "#94a3b8";
     ctx.font = "8px ui-monospace, Menlo, monospace";
     ctx.fillText("Swarm ready - standby", 8, 28);
   } else {
     ctx.font = "8px ui-monospace, Menlo, monospace";
-    for (let i = 0; i < Math.min(4, sessions.length); i++) {
+    const start = pageIdx * 4;
+    const end = Math.min(sessions.length, start + 4);
+    for (let i = start; i < end; i++) {
       const s = sessions[i];
-      const y = 14 + i * 10;
+      const y = 14 + (i - start) * 10;
       ctx.fillStyle = fgFor(s.mood);
       const prefix = s.slot > 0 ? `#${s.slot}` : "V";
       const label = s.label.slice(0, 10).padEnd(10, " ");
@@ -211,7 +217,14 @@ function drawSuperConductor(ctx, node, boards, sessions, nowMs) {
   const batt = node.battPct >= 255 ? "USB" : `${node.battPct}%`;
   ctx.fillStyle = hasAlert && Math.floor(nowMs / 350) % 2 === 0 ? "#fbbf24" : "#94a3b8";
   ctx.font = "bold 8px ui-monospace, Menlo, monospace";
+  ctx.textAlign = "left";
   ctx.fillText(`BATT:${batt}`, 2, 55);
+  if (pageCount > 1) {
+    ctx.fillStyle = "#7dd3fc";
+    ctx.textAlign = "center";
+    ctx.fillText(`P${pageIdx + 1}/${pageCount}`, W / 2, 55);
+  }
+  ctx.fillStyle = hasAlert && Math.floor(nowMs / 350) % 2 === 0 ? "#fbbf24" : "#94a3b8";
   ctx.textAlign = "right";
   ctx.fillText(hasAlert ? "! ALERT" : node.online ? "ONLINE" : "OFFLINE", W - 2, 55);
 }
@@ -230,19 +243,30 @@ function drawSuperSatellite(ctx, node, sessions, nowMs) {
     alert: false,
   };
 
-  // Top bar: [1][2][3][4] pills + RSSI + Battery
+  // Top bar: sliding 4-pill window matching SuperOledRenderer.cpp + RSSI + Battery
   ctx.font = "bold 8px ui-monospace, Menlo, monospace";
   ctx.textAlign = "left";
   ctx.textBaseline = "top";
-  const pillCount = Math.max(1, Math.min(4, sessions.length));
+  const pillStart = Math.floor(activeIdx / 4) * 4;
+  const pillCount = Math.max(1, Math.min(4, sessions.length - pillStart));
   for (let i = 0; i < pillCount; i++) {
+    const idx = pillStart + i;
     const x = 2 + i * 13;
-    const isSel = i === activeIdx;
-    const isAlert = Boolean(sessions[i]?.alert);
+    const isSel = idx === activeIdx;
+    const isAlert = Boolean(sessions[idx]?.alert);
     ctx.fillStyle = isSel ? fgFor(active.mood) : isAlert ? "#fbbf24" : "#1e293b";
     px(ctx, x, 1, 11, 9);
     ctx.fillStyle = isSel ? BG : "#cbd5e1";
-    ctx.fillText(isAlert && !isSel ? "!" : String(i + 1), x + 3, 2);
+    ctx.fillText(isAlert && !isSel ? "!" : String(idx + 1), x + 3, 2);
+  }
+  if (pillStart === 0 && sessions.length > 4) {
+    ctx.fillStyle = "#7dd3fc";
+    ctx.textAlign = "left";
+    ctx.fillText(`+${sessions.length - 4}`, 2 + pillCount * 13 + 1, 2);
+  } else if (pillStart > 0) {
+    ctx.fillStyle = "#7dd3fc";
+    ctx.textAlign = "left";
+    ctx.fillText(`p${Math.floor(pillStart / 4) + 1}`, 2 + pillCount * 13 + 1, 2);
   }
 
   const batt = node.battPct >= 255 ? "USB" : `${node.battPct}%`;

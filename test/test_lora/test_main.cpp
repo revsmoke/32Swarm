@@ -291,6 +291,73 @@ void test_lora_micro_message_packet_builder_and_crc(void) {
     TEST_ASSERT_FALSE(validateLoraPacket(targeted));
 }
 
+void test_compute_session_page_windows(void) {
+    // 0 sessions -> 1 page, 0 visible
+    auto p0 = computeSessionPage(0, 4, 0);
+    TEST_ASSERT_EQUAL_UINT32(0u, static_cast<uint32_t>(p0.pageIndex));
+    TEST_ASSERT_EQUAL_UINT32(1u, static_cast<uint32_t>(p0.pageCount));
+    TEST_ASSERT_EQUAL_UINT32(0u, static_cast<uint32_t>(p0.startIndex));
+    TEST_ASSERT_EQUAL_UINT32(0u, static_cast<uint32_t>(p0.visibleCount));
+
+    // 4 sessions -> stays on page 0 at any timestamp
+    auto p4a = computeSessionPage(4, 4, 0);
+    TEST_ASSERT_EQUAL_UINT32(0u, static_cast<uint32_t>(p4a.pageIndex));
+    TEST_ASSERT_EQUAL_UINT32(1u, static_cast<uint32_t>(p4a.pageCount));
+    TEST_ASSERT_EQUAL_UINT32(0u, static_cast<uint32_t>(p4a.startIndex));
+    TEST_ASSERT_EQUAL_UINT32(4u, static_cast<uint32_t>(p4a.visibleCount));
+
+    auto p4b = computeSessionPage(4, 4, 3500);
+    TEST_ASSERT_EQUAL_UINT32(0u, static_cast<uint32_t>(p4b.pageIndex));
+    TEST_ASSERT_EQUAL_UINT32(1u, static_cast<uint32_t>(p4b.pageCount));
+    TEST_ASSERT_EQUAL_UINT32(0u, static_cast<uint32_t>(p4b.startIndex));
+    TEST_ASSERT_EQUAL_UINT32(4u, static_cast<uint32_t>(p4b.visibleCount));
+
+    // 5 sessions -> 2 pages alternating [0..3] and [4..4] every 3500 ms
+    auto p5_0 = computeSessionPage(5, 4, 0);
+    TEST_ASSERT_EQUAL_UINT32(0u, static_cast<uint32_t>(p5_0.pageIndex));
+    TEST_ASSERT_EQUAL_UINT32(2u, static_cast<uint32_t>(p5_0.pageCount));
+    TEST_ASSERT_EQUAL_UINT32(0u, static_cast<uint32_t>(p5_0.startIndex));
+    TEST_ASSERT_EQUAL_UINT32(4u, static_cast<uint32_t>(p5_0.visibleCount));
+
+    auto p5_3499 = computeSessionPage(5, 4, 3499);
+    TEST_ASSERT_EQUAL_UINT32(0u, static_cast<uint32_t>(p5_3499.pageIndex));
+    TEST_ASSERT_EQUAL_UINT32(0u, static_cast<uint32_t>(p5_3499.startIndex));
+    TEST_ASSERT_EQUAL_UINT32(4u, static_cast<uint32_t>(p5_3499.visibleCount));
+
+    auto p5_3500 = computeSessionPage(5, 4, 3500);
+    TEST_ASSERT_EQUAL_UINT32(1u, static_cast<uint32_t>(p5_3500.pageIndex));
+    TEST_ASSERT_EQUAL_UINT32(2u, static_cast<uint32_t>(p5_3500.pageCount));
+    TEST_ASSERT_EQUAL_UINT32(4u, static_cast<uint32_t>(p5_3500.startIndex));
+    TEST_ASSERT_EQUAL_UINT32(1u, static_cast<uint32_t>(p5_3500.visibleCount));
+
+    auto p5_7000 = computeSessionPage(5, 4, 7000);
+    TEST_ASSERT_EQUAL_UINT32(0u, static_cast<uint32_t>(p5_7000.pageIndex));
+    TEST_ASSERT_EQUAL_UINT32(0u, static_cast<uint32_t>(p5_7000.startIndex));
+    TEST_ASSERT_EQUAL_UINT32(4u, static_cast<uint32_t>(p5_7000.visibleCount));
+
+    // 8 sessions -> 2 full pages [0..3] and [4..7]
+    auto p8_3500 = computeSessionPage(8, 4, 3500);
+    TEST_ASSERT_EQUAL_UINT32(1u, static_cast<uint32_t>(p8_3500.pageIndex));
+    TEST_ASSERT_EQUAL_UINT32(2u, static_cast<uint32_t>(p8_3500.pageCount));
+    TEST_ASSERT_EQUAL_UINT32(4u, static_cast<uint32_t>(p8_3500.startIndex));
+    TEST_ASSERT_EQUAL_UINT32(4u, static_cast<uint32_t>(p8_3500.visibleCount));
+
+    auto p8_7000 = computeSessionPage(8, 4, 7000);
+    TEST_ASSERT_EQUAL_UINT32(0u, static_cast<uint32_t>(p8_7000.pageIndex));
+    TEST_ASSERT_EQUAL_UINT32(0u, static_cast<uint32_t>(p8_7000.startIndex));
+    TEST_ASSERT_EQUAL_UINT32(4u, static_cast<uint32_t>(p8_7000.visibleCount));
+
+    // Defensive edge cases: pageSize == 0 or pageIntervalMs == 0 must never divide by zero
+    auto pZeroSize = computeSessionPage(5, 0, 3500);
+    TEST_ASSERT_EQUAL_UINT32(1u, static_cast<uint32_t>(pZeroSize.pageCount));
+    TEST_ASSERT_EQUAL_UINT32(0u, static_cast<uint32_t>(pZeroSize.visibleCount));
+
+    auto pZeroInterval = computeSessionPage(6, 4, 3500, 0);
+    TEST_ASSERT_EQUAL_UINT32(0u, static_cast<uint32_t>(pZeroInterval.pageIndex));
+    TEST_ASSERT_EQUAL_UINT32(2u, static_cast<uint32_t>(pZeroInterval.pageCount));
+    TEST_ASSERT_EQUAL_UINT32(4u, static_cast<uint32_t>(pZeroInterval.visibleCount));
+}
+
 int main(int argc, char** argv) {
     (void)argc;
     (void)argv;
@@ -307,6 +374,7 @@ int main(int argc, char** argv) {
     RUN_TEST(test_session_table_upsert_eviction_and_remove);
     RUN_TEST(test_session_table_auto_select_and_ui_navigation);
     RUN_TEST(test_session_table_action_menu_and_empty_ping);
+    RUN_TEST(test_compute_session_page_windows);
 
     return UNITY_END();
 }

@@ -25,7 +25,8 @@ import { handleNetworkRoute } from "./networkRoutes.js";
 import { handleRemoteRoute } from "./remoteRoutes.js";
 import type { Transport, TransportStatus } from "./serialBridge.js";
 import { SwarmStore } from "./store.js";
-import { resyncSwarmStateToConductor, WifiCommandQueue } from "./wifiCommandQueue.js";
+import { SuperBoardSyncTracker } from "./superBoardSync.js";
+import { WifiCommandQueue } from "./wifiCommandQueue.js";
 
 export interface CompanionServerOptions {
   transport: Transport;
@@ -71,6 +72,7 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
     });
   const mcpClients = new McpClientManager(options.mcpClientsPath);
   const boardFlasher = options.boardFlasher ?? new BoardFlasherService({ projectRoot: repoRoot });
+  const superSync = new SuperBoardSyncTracker();
   const wifiCommandQueue = new WifiCommandQueue();
   let boundPort = requestedPort;
   let remoteTick = 0;
@@ -101,7 +103,7 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
     if (resyncTimer) clearTimeout(resyncTimer);
     resyncTimer = setTimeout(() => {
       resyncTimer = null;
-      resyncSwarmStateToConductor(store, dispatchCommand, st.port, logger);
+      superSync.resyncConductor(store, dispatchCommand, st.port, logger);
     }, 250);
   };
 
@@ -162,7 +164,9 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
     }
     if (msg.type === "remote_action") {
       const actionRes = store.onRemoteAction(msg);
-      for (const cmd of actionRes.commands) dispatchCommand(cmd);
+      for (const cmd of actionRes.commands) {
+        if (cmd.type !== "session_sync" && cmd.type !== "session_remove") dispatchCommand(cmd);
+      }
       if (msg.action === "ping") options.onRemotePing?.(actionRes.event);
       return;
     }
@@ -177,6 +181,7 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
       logger?.(formatActivityLog(ev.activityEvent));
       broadcastEvent(ev.activityEvent);
     }
+    superSync.syncDelta(store, dispatchCommand);
     broadcastSnapshot();
   });
 
@@ -222,33 +227,9 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
         return;
       }
 
-      if (
-        await handleMcpClientRoute(method, pathname, req, res, {
-          mcpClients,
-          store,
-          transport: commandTransport,
-          logger,
-        })
-      ) {
-        return;
-      }
-
-      if (await handleFlashRoute(method, pathname, req, res, { flasher: boardFlasher, networkAdmin, transport: commandTransport, store, logger })) {
-        return;
-      }
-
-      if (
-        await handleNetworkRoute(method, pathname, req, res, {
-          networkAdmin,
-          transport: commandTransport,
-          store,
-          port: boundPort,
-          allowLan,
-          logger,
-        })
-      ) {
-        return;
-      }
+      if (await handleMcpClientRoute(method, pathname, req, res, { mcpClients, store, transport: commandTransport, logger })) return;
+      if (await handleFlashRoute(method, pathname, req, res, { flasher: boardFlasher, networkAdmin, transport: commandTransport, store, logger })) return;
+      if (await handleNetworkRoute(method, pathname, req, res, { networkAdmin, transport: commandTransport, store, port: boundPort, allowLan, logger })) return;
 
       if (
         await handleRemoteRoute(method, pathname, req, res, {
@@ -314,11 +295,6 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
             subtext: result.session.subtext,
             sessionId: result.session.sessionId,
           });
-          if (body.releaseSession === true) {
-            dispatchCommand(store.buildSessionRemoveCommand(result.session.sessionId));
-          } else {
-            dispatchCommand(store.buildSessionSyncCommand(result.session));
-          }
           sendJson(req, res, 200, { ok: true, virtual: true, session: result.session });
           return;
         }
@@ -332,11 +308,6 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
           ...(result.board.sessionId ? { sessionId: result.board.sessionId } : {}),
         });
         dispatchCommand(result.command);
-        if (body.releaseSession === true && typeof body.sessionId === "string") {
-          dispatchCommand(store.buildSessionRemoveCommand(body.sessionId));
-        } else if (result.session) {
-          dispatchCommand(store.buildSessionSyncCommand(result.session));
-        }
         sendJson(req, res, 200, { ok: true, board: result.board });
         return;
       }
@@ -384,11 +355,6 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
             subtext: result.session.subtext,
             sessionId: result.session.sessionId,
           });
-          if (translated.releaseSession) {
-            dispatchCommand(store.buildSessionRemoveCommand(result.session.sessionId));
-          } else {
-            dispatchCommand(store.buildSessionSyncCommand(result.session));
-          }
           sendJson(req, res, 200, { ok: true, virtual: true, session: result.session });
           return;
         }
@@ -403,11 +369,6 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
           ...(translated.sessionId ? { sessionId: translated.sessionId } : {}),
         });
         dispatchCommand(result.command);
-        if (translated.releaseSession && translated.sessionId) {
-          dispatchCommand(store.buildSessionRemoveCommand(translated.sessionId));
-        } else if (result.session) {
-          dispatchCommand(store.buildSessionSyncCommand(result.session));
-        }
         sendJson(req, res, 200, { ok: true, board: result.board });
         return;
       }

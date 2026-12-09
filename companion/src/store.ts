@@ -24,6 +24,7 @@ export interface BoardStatePatch {
   subtext?: string;
   slot?: number;
   identify?: boolean;
+  lastEvent?: string;
 }
 
 export interface StoreChangeEvent {
@@ -342,7 +343,7 @@ export class SwarmStore {
       const superNode = this.superNodes.get(board.mac);
       if (superNode) superNode.identifyUntilMs = this.now() + SUPER_IDENTIFY_MS;
     }
-    this.syncSessionFromBoard(board);
+    this.syncSessionFromBoard(board, patch.lastEvent);
 
     const command = this.buildSetCommand(board, identify);
     this.emit({ kind: "boards" });

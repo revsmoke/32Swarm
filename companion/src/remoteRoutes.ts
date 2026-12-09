@@ -153,16 +153,16 @@ export async function handleRemoteRoute(
       };
     });
 
-    // Also include labeled/active sessionless physical boards so pocket devices see them
+    // Also include every online or labeled/active sessionless physical board so Super-Nodes see all Swarm Faces
     const syncedSlots = new Set(sessions.filter((s) => s.slot > 0).map((s) => s.slot));
     for (const b of boards) {
-      if (!syncedSlots.has(b.slot) && (b.label || b.mood !== "idle")) {
+      if (!syncedSlots.has(b.slot) && (b.online || b.label || b.mood !== "idle")) {
         sessions.push({
           sid: `slot-${b.slot}`,
           slot: b.slot,
           mood: b.mood,
-          label: b.label || `Board #${b.slot}`,
-          subtext: b.subtext,
+          label: b.label || `Face #${b.slot}`,
+          subtext: b.subtext || "Ready",
         });
       }
     }
@@ -217,18 +217,15 @@ export async function handleRemoteRoute(
 
     if (parsed.type === "remote_action") {
       const actionRes = ctx.store.onRemoteAction(parsed);
-      for (const cmd of actionRes.commands) ctx.sendCommand(cmd);
+      for (const cmd of actionRes.commands) {
+        if (cmd.type !== "session_sync" && cmd.type !== "session_remove") ctx.sendCommand(cmd);
+      }
       if (parsed.action === "ping") ctx.onRemotePing?.(actionRes.event);
       sendJson(req, res, 200, { ok: true, event: actionRes.event });
       return true;
     }
 
     ctx.store.handleMessage(parsed);
-    if (parsed.type === "button") {
-      const board = ctx.store.getBoard(parsed.mac);
-      const session = board?.sessionId ? ctx.store.getSession(board.sessionId) : undefined;
-      if (session) ctx.sendCommand(ctx.store.buildSessionSyncCommand(session));
-    }
     sendJson(req, res, 200, { ok: true, type: parsed.type });
     return true;
   }

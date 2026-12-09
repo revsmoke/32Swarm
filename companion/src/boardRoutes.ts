@@ -58,12 +58,8 @@ export async function handleBoardRoute(
 
   if (method === "POST" && pathname === "/api/boards/clear") {
     if (demo.isRunning()) demo.stop();
-    const prevSessions = store.getAllSessions();
     const cmd = store.clearAllBoards();
     transport.send(cmd);
-    for (const s of prevSessions) {
-      transport.send(store.buildSessionRemoveCommand(s.sessionId));
-    }
     sendJson(req, res, 200, { ok: true, boards: store.getBoards(), virtualSessions: [] });
     return true;
   }
@@ -83,12 +79,6 @@ export async function handleBoardRoute(
       `[32swarm] [swap] #${result.boardA.slot} (${result.boardA.label || "-"}) <-> #${result.boardB.slot} (${result.boardB.label || "-"})`,
     );
     for (const cmd of result.commands) transport.send(cmd);
-    for (const b of [result.boardA, result.boardB]) {
-      if (b.sessionId) {
-        const s = store.getSession(b.sessionId);
-        if (s) transport.send(store.buildSessionSyncCommand(s));
-      }
-    }
     sendJson(req, res, 200, { ok: true, boardA: result.boardA, boardB: result.boardB });
     return true;
   }
@@ -108,11 +98,6 @@ export async function handleBoardRoute(
       `[32swarm] [assign] ses=${body.sessionId.slice(-10)} -> #${result.board.slot} (${result.board.label})`,
     );
     for (const cmd of result.commands) transport.send(cmd);
-    const promoted = store.getSession(body.sessionId);
-    if (promoted) transport.send(store.buildSessionSyncCommand(promoted));
-    if (result.displacedSession) {
-      transport.send(store.buildSessionSyncCommand(result.displacedSession));
-    }
     sendJson(req, res, 200, {
       ok: true,
       board: result.board,
@@ -135,7 +120,6 @@ export async function handleBoardRoute(
       sendJson(req, res, 404, { error: "Virtual session not found" });
       return true;
     }
-    transport.send(store.buildSessionRemoveCommand(sessionIdParam));
     sendJson(req, res, 200, { ok: true, removed: sessionIdParam });
     return true;
   }
@@ -172,10 +156,6 @@ export async function handleBoardRoute(
     transport.send(result.command);
     if (body.identify === true && store.getSuperNodes().some((n) => n.mac === result.board.mac)) {
       transport.send({ type: "super_identify", mac: result.board.mac });
-    }
-    if (result.board.sessionId) {
-      const s = store.getSession(result.board.sessionId);
-      if (s) transport.send(store.buildSessionSyncCommand(s));
     }
     sendJson(req, res, 200, { ok: true, board: result.board });
     return true;

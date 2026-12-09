@@ -49,7 +49,8 @@ private:
     void drawSatTopBar(const core::SuperSessionTable& sessions,
                        const SuperRenderStatus& st,
                        uint32_t nowMs);
-    void drawSessionRows(const core::SuperSessionTable& sessions, int startY, size_t maxRows);
+    void drawSessionRows(const core::SuperSessionTable& sessions, int startY,
+                         size_t maxRows, uint32_t nowMs);
     void drawActionMenu(const core::SuperSessionTable& sessions);
     void drawFace(core::SwarmMood mood, int ox, int oy, uint32_t nowMs);
 

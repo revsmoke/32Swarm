@@ -16,7 +16,7 @@ export interface SessionRouterContext {
   demoteBoardSessionToVirtual(board: BoardRecord): AgentSessionRecord | undefined;
   setBoardState(
     mac: string,
-    patch: { mood?: SwarmMood; label?: string; subtext?: string },
+    patch: { mood?: SwarmMood; label?: string; subtext?: string; lastEvent?: string },
   ): { board: BoardRecord; command: DaemonCommand } | null;
   emitBoards(): void;
 }
@@ -143,9 +143,9 @@ export function routeSessionedUpdate(
     mood: input.state,
     label: cleanLabel || target.label,
     subtext: cleanSubtext ?? target.subtext,
+    ...(input.lastEvent ? { lastEvent: input.lastEvent } : {}),
   });
   if (!updated) return null;
-  ctx.syncSessionFromBoard(target, input.lastEvent);
   return { virtual: false, ...updated, session: ctx.sessions.get(sessionId) };
 }
 
