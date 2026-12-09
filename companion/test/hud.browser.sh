@@ -373,6 +373,34 @@ echo "$WIFI_C3_CHECK" | grep -q '"wifiVisible": true'
 echo "$WIFI_C3_CHECK" | grep -q '"wifiText": "WI-FI"'
 echo "$WIFI_C3_CHECK" | grep -q 'ESP32-C3 Desk Faces'
 
+echo "[hud-e2e] Verifying Phase 21 One-Click USB Firmware Flasher bay in Mock Mode..."
+FLASH_INIT=$(playwright-cli -s="$SESSION" eval "() => ({
+  panelVisible: Boolean(document.getElementById('flash-panel')),
+  pioBadge: document.getElementById('flash-pio-badge')?.textContent?.trim(),
+  newBoardText: document.getElementById('flash-new-list')?.textContent?.trim(),
+  selectedPort: document.getElementById('flash-port-select')?.value
+})")
+echo "$FLASH_INIT"
+echo "$FLASH_INIT" | grep -q '"panelVisible": true'
+echo "$FLASH_INIT" | grep -q '"pioBadge": "pio ready"'
+echo "$FLASH_INIT" | grep -q 'NEW BOARD'
+echo "$FLASH_INIT" | grep -q '/dev/cu.usbmodem11401'
+
+playwright-cli -s="$SESSION" eval "() => {
+  document.getElementById('flash-start-btn').click();
+}" >/dev/null
+sleep 1.1
+FLASH_DONE=$(playwright-cli -s="$SESSION" eval "() => ({
+  pct: document.getElementById('flash-pct-text')?.textContent?.trim(),
+  phase: document.getElementById('flash-phase-text')?.textContent?.trim(),
+  feedback: document.getElementById('flash-feedback')?.textContent?.trim(),
+  logLines: (document.getElementById('flash-log')?.textContent || '').trim().split('\n').length
+})")
+echo "$FLASH_DONE"
+echo "$FLASH_DONE" | grep -q '"pct": "100%"'
+echo "$FLASH_DONE" | grep -q 'Flash complete'
+echo "$FLASH_DONE" | grep -q 'Flashed! New Swarm Face is booting'
+
 echo "[hud-e2e] Checking browser console for errors..."
 CONSOLE_OUT=$(playwright-cli -s="$SESSION" console error)
 echo "$CONSOLE_OUT"

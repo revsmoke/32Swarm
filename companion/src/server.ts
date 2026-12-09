@@ -3,7 +3,9 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocket, WebSocketServer } from "ws";
 import { translateAntigravityHookPayload } from "./antigravityHooks.js";
+import { BoardFlasherService } from "./boardFlasher.js";
 import { handleBoardRoute } from "./boardRoutes.js";
+import { handleFlashRoute } from "./flashRoutes.js";
 import { translateClaudeHookPayload } from "./claudeHooks.js";
 import { translateCodexHookPayload } from "./codexHooks.js";
 import { SwarmDemoController } from "./demo.js";
@@ -38,6 +40,7 @@ export interface CompanionServerOptions {
   repoRoot?: string;
   logDir?: string;
   networkAdmin?: NetworkAdminService;
+  boardFlasher?: BoardFlasherService;
   logger?: (line: string) => void;
   onRemotePing?: (ev: LoraEventRecord) => void;
 }
@@ -67,6 +70,7 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
       envAuthToken: options.authToken ?? "",
     });
   const mcpClients = new McpClientManager(options.mcpClientsPath);
+  const boardFlasher = options.boardFlasher ?? new BoardFlasherService({ projectRoot: repoRoot });
   const wifiCommandQueue = new WifiCommandQueue();
   let boundPort = requestedPort;
   let remoteTick = 0;
@@ -226,6 +230,10 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
           logger,
         })
       ) {
+        return;
+      }
+
+      if (await handleFlashRoute(method, pathname, req, res, { flasher: boardFlasher, networkAdmin, transport: commandTransport, store, logger })) {
         return;
       }
 
@@ -483,6 +491,7 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
       httpServer.closeAllConnections?.();
       await new Promise<void>((resolveClose) => httpServer.close(() => resolveClose()));
       await mcpClients.closeAll();
+      boardFlasher.dispose();
       await transport.close();
     },
   };

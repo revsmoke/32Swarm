@@ -80,7 +80,7 @@ Plug each `0.42"` ESP32-C3 OLED board into USB one at a time and run:
 pio run -e esp32c3_oled -t upload
 ```
 
-Each board will light up with a friendly blinking face. Leave one plugged into USB (or use a Heltec V4.3 as your Conductor below) and power the rest from any USB charger or hub.
+Each board will light up with a friendly blinking face. Leave one plugged into USB (or use a Heltec V4.3 as your Conductor below) and power the rest from any USB charger or hub. *(Prefer not to touch the terminal when adding more boards later? Use the built-in **Add & Flash Swarm Face (USB)** flasher right inside Mission Control below!)*
 
 ### Step 3: Flash Your Heltec V4.3 Super-Nodes *(Optional)*
 First, **double-check that the 915 MHz antennas are screwed on tightly!** Then plug each Heltec V4.3 in and run:
@@ -106,6 +106,9 @@ npm --prefix companion start
 Now open **`http://127.0.0.1:4242`** in your browser. You'll see live pixel-accurate previews of every physical OLED, your Heltec `128×64` Super-Nodes (with one-click **Set Primary** pinning), one-click **Identify** buttons (flashes the real screen so you know which board is `#1` vs `#3`), a live hook/button activity feed, and a **Demo** toggle to watch the whole squad animate together.
 
 The daemon defaults to **`CONDUCTOR_PORT=auto`**: it automatically finds your Espressif USB board and remembers your chosen `★ PRIMARY` Super-Conductor MAC across macOS reboots and USB port renumbering.
+
+**Adding new boards? Use the built-in One-Click USB Firmware Flasher:**
+Scroll to **Add & Flash Swarm Face (USB)** right inside Mission Control (`http://127.0.0.1:4242`). Plug in a brand-new Espressif board over USB and the HUD spots it automatically with a **`NEW BOARD`** badge and a one-click **Flash as Swarm Face (C3)** button — or pick any non-Conductor USB board and flash either **`0.42" ESP32-C3 Swarm Face`** or **`Heltec V4.3 Super-Node`** with live build/upload progress and console logs (protected by loopback-only `GET /api/flash/status` and `POST /api/flash/start` guards, and refuses to overwrite your active USB Conductor while connected).
 
 ### Auto-Start on macOS (Set & Forget)
 Want 32Swarm running quietly in the background every time you log in — with zero terminal windows left open?

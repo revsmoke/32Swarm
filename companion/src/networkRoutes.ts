@@ -56,7 +56,7 @@ function serialNumberToMac(serialNumber: string): string | null {
   return normalizeMac(hex.match(/.{2}/g)!.join(":"));
 }
 
-function enrichUsbBoards(
+export function enrichUsbBoards(
   usbBoards: UsbBoardPort[],
   boards: readonly BoardRecord[],
   superNodes: readonly SuperNodeRecord[],

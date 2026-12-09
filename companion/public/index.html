@@ -151,6 +151,40 @@
         </div>
       </section>
 
+      <section id="flash-panel" class="panel flash-panel" aria-label="Add and Flash Swarm Face">
+        <div class="panel-header">
+          <div class="panel-title-group">
+            <h2>Add &amp; Flash Swarm Face (USB)</h2>
+            <span id="flash-pio-badge" class="role-badge">Checking pio…</span>
+          </div>
+          <button id="flash-refresh-btn" type="button" class="btn btn-ghost btn-sm">Refresh USB Boards</button>
+        </div>
+
+        <div id="flash-new-list" class="flash-new-list" hidden></div>
+
+        <form id="flash-form" class="flash-form" autocomplete="off">
+          <select id="flash-port-select" class="meta-input flash-port-sel" aria-label="USB Board to Flash"></select>
+          <select id="flash-env-select" class="meta-input flash-env-sel" aria-label="Firmware Target">
+            <option value="esp32c3_oled" selected>0.42&quot; ESP32-C3 Swarm Face</option>
+            <option value="heltec_v4_super">Heltec V4.3 Super-Node</option>
+          </select>
+          <button id="flash-start-btn" type="submit" class="btn btn-primary btn-sm">Flash Firmware</button>
+        </form>
+
+        <div id="flash-progress-wrap" class="flash-progress-wrap" hidden>
+          <div class="flash-progress-head">
+            <span id="flash-phase-text" class="mono-meta">Ready</span>
+            <span id="flash-pct-text" class="mono-meta">0%</span>
+          </div>
+          <div id="flash-progress-track" class="flash-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <div id="flash-progress-bar" class="flash-progress-bar"></div>
+          </div>
+          <pre id="flash-log" class="code-block flash-log"></pre>
+        </div>
+
+        <div id="flash-feedback" class="net-feedback mono-meta" role="status" aria-live="polite" hidden></div>
+      </section>
+
       <section id="network-panel" class="panel network-panel" aria-label="Wi-Fi and Tailscale Admin">
         <div class="panel-header">
           <div class="panel-title-group">

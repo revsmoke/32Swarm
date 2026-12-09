@@ -1,6 +1,7 @@
 import { computeLedIntensity, renderOledFace } from "./oled-renderer.js";
 import { renderSuperOled } from "./super-oled-renderer.js";
 import { initNetworkPanel } from "./network-panel.js";
+import { initFlashPanel } from "./flash-panel.js";
 import { initMicroMessageBar } from "./message-bar.js";
 import { initMcpPanel } from "./mcp-panel.js";
 import {
@@ -461,6 +462,7 @@ initSnippetPanel({
   copySnippetBtn: document.getElementById("copy-snippet-btn"),
   snippetTabs: Array.from(document.querySelectorAll(".tab-btn[data-snippet]")),
 });
+initFlashPanel();
 initNetworkPanel();
 initMcpPanel();
 const messageBar = initMicroMessageBar();
