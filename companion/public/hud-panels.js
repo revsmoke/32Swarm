@@ -127,6 +127,10 @@ export function renderActivityFeed(events, eventFeedEl, eventCountEl) {
       pillSpan.classList.add("msg");
       pillSpan.textContent = "MSG";
       mainSpan.textContent = `${ev.target ?? "all"} · ${ev.title ?? "MSG"}: ${ev.text ?? ""}`;
+    } else if (ev.kind === "question") {
+      pillSpan.classList.add("qa");
+      pillSpan.textContent = "Q&A";
+      mainSpan.textContent = `"${ev.prompt ?? ""}" · ${ev.detail ?? ev.status ?? ""}`;
     } else {
       const detail =
         ev.gesture === "double"

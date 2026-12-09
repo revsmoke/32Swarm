@@ -101,6 +101,28 @@ export function registerSwarmResourcesAndPrompts(
     },
   );
 
+  server.registerResource(
+    "questions",
+    "swarm://questions",
+    { title: "Interactive Hardware Questions", mimeType: "application/json" },
+    async (uri) => ({
+      contents: [
+        {
+          uri: uri.href,
+          mimeType: "application/json",
+          text: JSON.stringify(
+            {
+              activeQuestion: deps.questions.getActiveQuestion(),
+              questions: deps.questions.listQuestions(),
+            },
+            null,
+            2,
+          ),
+        },
+      ],
+    }),
+  );
+
   // 3 Prompts
   server.registerPrompt(
     "setup_new_board",

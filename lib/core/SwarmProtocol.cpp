@@ -144,7 +144,7 @@ bool validatePacket(const SwarmPacket& pkt) {
         return false;
     }
     if (pkt.type < static_cast<uint8_t>(SwarmMsgType::Hello) ||
-        pkt.type > static_cast<uint8_t>(SwarmMsgType::ButtonEvent)) {
+        pkt.type > static_cast<uint8_t>(SwarmMsgType::QuestionAnswer)) {
         return false;
     }
     if (pkt.mood >= static_cast<uint8_t>(SwarmMood::Count)) {
@@ -301,6 +301,10 @@ bool parseDaemonCommand(const char* line, DaemonCommand& outCmd) {
                 outCmd.type = DaemonCmdType::MicroMessage;
             } else if (std::strcmp(valBuf, "conductor_demote") == 0) {
                 outCmd.type = DaemonCmdType::ConductorDemote;
+            } else if (std::strcmp(valBuf, "question_ask") == 0) {
+                outCmd.type = DaemonCmdType::QuestionAsk;
+            } else if (std::strcmp(valBuf, "question_clear") == 0) {
+                outCmd.type = DaemonCmdType::QuestionClear;
             } else {
                 outCmd.type = DaemonCmdType::Invalid;
             }
@@ -326,15 +330,21 @@ bool parseDaemonCommand(const char* line, DaemonCommand& outCmd) {
             } else {
                 outCmd.hasMood = true;
             }
-        } else if (std::strcmp(key, "label") == 0 || std::strcmp(key, "title") == 0) {
+        } else if (std::strcmp(key, "label") == 0 || std::strcmp(key, "title") == 0 ||
+                   std::strcmp(key, "prompt") == 0) {
             if (!parseJsonString(p, outCmd.label, sizeof(outCmd.label))) return false;
             outCmd.hasLabel = true;
-        } else if (std::strcmp(key, "subtext") == 0 || std::strcmp(key, "text") == 0) {
+        } else if (std::strcmp(key, "subtext") == 0 || std::strcmp(key, "text") == 0 ||
+                   std::strcmp(key, "options") == 0) {
             if (!parseJsonString(p, outCmd.subtext, sizeof(outCmd.subtext))) return false;
             outCmd.hasSubtext = true;
-        } else if (std::strcmp(key, "durationMs") == 0) {
+        } else if (std::strcmp(key, "durationMs") == 0 || std::strcmp(key, "timeoutMs") == 0) {
             if (!parseJsonUint(p, outCmd.durationMs)) return false;
             outCmd.hasDurationMs = true;
+        } else if (std::strcmp(key, "qid") == 0) {
+            if (!parseJsonUint(p, outCmd.qid)) return false;
+        } else if (std::strcmp(key, "superOnly") == 0) {
+            if (!parseJsonBool(p, outCmd.superOnly)) return false;
         } else if (std::strcmp(key, "identify") == 0) {
             if (!parseJsonBool(p, outCmd.identify)) return false;
             outCmd.hasIdentify = true;
@@ -372,6 +382,15 @@ bool parseDaemonCommand(const char* line, DaemonCommand& outCmd) {
             }
             return outCmd.hasSubtext || outCmd.hasLabel;
         case DaemonCmdType::ConductorDemote:
+            return true;
+        case DaemonCmdType::QuestionAsk:
+            if (!outCmd.hasMac) {
+                std::memcpy(outCmd.mac, BROADCAST_MAC, 6);
+                outCmd.hasMac = true;
+            }
+            if (!outCmd.hasDurationMs) outCmd.durationMs = 60000u;
+            return outCmd.qid > 0u && outCmd.hasLabel;
+        case DaemonCmdType::QuestionClear:
             return true;
         case DaemonCmdType::Invalid:
         default:
@@ -422,6 +441,42 @@ size_t formatButtonEventJson(char* out, size_t outSize,
         showingLabel ? "true" : "false",
         sleeping ? "true" : "false",
         acked ? "true" : "false");
+    return (n > 0) ? static_cast<size_t>(n) : 0;
+}
+
+size_t formatQuestionAnswerJson(char* out, size_t outSize,
+                                const uint8_t mac[6], uint32_t qid,
+                                int answerIndex, const char* option,
+                                bool cancelled, const char* via,
+                                int rssi, float snr) {
+    if (!out || outSize == 0) return 0;
+    char macStr[18];
+    macToString(mac, macStr, sizeof(macStr));
+    char escOpt[36];
+    size_t ei = 0;
+    if (!cancelled && option) {
+        for (const unsigned char* s = reinterpret_cast<const unsigned char*>(option); *s != '\0'; ++s) {
+            if (*s < 0x20u) continue;
+            if (*s == '"' || *s == '\\') {
+                if (ei + 2 >= sizeof(escOpt)) break;
+                escOpt[ei++] = '\\';
+                escOpt[ei++] = static_cast<char>(*s);
+            } else {
+                if (ei + 1 >= sizeof(escOpt)) break;
+                escOpt[ei++] = static_cast<char>(*s);
+            }
+        }
+    }
+    escOpt[ei] = '\0';
+    const int idx = cancelled ? -1 : answerIndex;
+    const int n = std::snprintf(
+        out, outSize,
+        "{\"type\":\"question_answer\",\"mac\":\"%s\",\"qid\":%lu,"
+        "\"index\":%d,\"option\":\"%s\",\"cancelled\":%s,"
+        "\"via\":\"%s\",\"rssi\":%d,\"snr\":%.1f}",
+        macStr, static_cast<unsigned long>(qid), idx, escOpt,
+        cancelled ? "true" : "false", via ? via : "usb",
+        rssi, static_cast<double>(snr));
     return (n > 0) ? static_cast<size_t>(n) : 0;
 }
 

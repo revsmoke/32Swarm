@@ -3,6 +3,7 @@ import { renderSuperOled } from "./super-oled-renderer.js";
 import { initNetworkPanel } from "./network-panel.js";
 import { initFlashPanel } from "./flash-panel.js";
 import { initMicroMessageBar } from "./message-bar.js";
+import { initQuestionBanner } from "./question-bar.js";
 import { initMcpPanel } from "./mcp-panel.js";
 import {
   initSnippetPanel,
@@ -26,6 +27,7 @@ const state = {
   virtualSessions: [],
   superNodes: [],
   preferredConductorMac: "",
+  activeQuestion: null,
   events: [],
   demoRunning: false,
   transport: { mode: "serial", connected: false, port: "" },
@@ -325,6 +327,7 @@ function applySnapshot(snap) {
   state.virtualSessions = Array.isArray(snap.virtualSessions) ? snap.virtualSessions : [];
   state.superNodes = Array.isArray(snap.superNodes) ? snap.superNodes : [];
   state.preferredConductorMac = typeof snap.preferredConductorMac === "string" ? snap.preferredConductorMac : "";
+  state.activeQuestion = snap.activeQuestion || null;
   state.events = Array.isArray(snap.events) ? snap.events : [];
   state.demoRunning = Boolean(snap.demoRunning);
   if (snap.transport) state.transport = snap.transport;
@@ -360,6 +363,7 @@ function applySnapshot(snap) {
   });
   renderActivityFeed(state.events, eventFeedEl, eventCountEl);
   messageBar.syncBoards(state.boards);
+  questionBanner.sync(state.activeQuestion);
 }
 
 function connectWebSocket() {
@@ -408,10 +412,11 @@ function animateLoop(nowMs) {
   if (nowMs - lastFrameMs >= 42) {
     lastFrameMs = nowMs;
     const wallNow = Date.now();
+    questionBanner.tick(wallNow);
     for (const board of state.boards) {
       const node = cardNodes.get(board.mac);
       if (!node || !node.ctx) continue;
-      renderOledFace(node.ctx, board, wallNow);
+      renderOledFace(node.ctx, board, wallNow, state.activeQuestion);
       applyLedStyle(node.led, board.mood, wallNow);
     }
     for (const session of state.virtualSessions) {
@@ -436,6 +441,7 @@ function animateLoop(nowMs) {
         state.virtualSessions,
         wallNow,
         identifyActive,
+        state.activeQuestion,
       );
       const ledOn = identifyActive || (anyAlert && Math.floor(wallNow / 350) % 2 === 0);
       entry.led.classList.toggle("lit", ledOn);
@@ -466,6 +472,7 @@ initFlashPanel();
 initNetworkPanel();
 initMcpPanel();
 const messageBar = initMicroMessageBar();
+const questionBanner = initQuestionBanner();
 
 connectWebSocket();
 fetch("/api/boards")

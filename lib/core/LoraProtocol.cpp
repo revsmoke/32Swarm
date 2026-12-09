@@ -99,7 +99,7 @@ bool validateLoraPacket(const LoraSwarmPacket& pkt) {
     if (pkt.magic[0] != LORA_MAGIC_0 || pkt.magic[1] != LORA_MAGIC_1) return false;
     if (pkt.version != LORA_PROTOCOL_VERSION) return false;
     if (pkt.type < static_cast<uint8_t>(LoraMsgType::SessionSync) ||
-        pkt.type > static_cast<uint8_t>(LoraMsgType::MicroMessage)) {
+        pkt.type > static_cast<uint8_t>(LoraMsgType::QuestionAnswer)) {
         return false;
     }
     if (pkt.mood >= static_cast<uint8_t>(SwarmMood::Count)) return false;
@@ -144,6 +144,57 @@ LoraSwarmPacket buildMicroMessageLoraPacket(const uint8_t srcMac[6],
     }
     copyCString((title && title[0] != '\0') ? title : "MSG", pkt.label, sizeof(pkt.label));
     copyCString(text ? text : "", pkt.subtext, sizeof(pkt.subtext));
+    finalizeLoraPacket(pkt);
+    return pkt;
+}
+
+LoraSwarmPacket buildQuestionAskLoraPacket(const uint8_t srcMac[6],
+                                           const uint8_t* targetMacOrNull,
+                                           uint32_t qid, const char* prompt,
+                                           const char* pipeOptions,
+                                           uint8_t optionCount,
+                                           uint32_t timeoutMs, uint16_t seq) {
+    LoraSwarmPacket pkt{};
+    pkt.type = static_cast<uint8_t>(LoraMsgType::QuestionAsk);
+    pkt.seq = seq;
+    if (srcMac) std::memcpy(pkt.srcMac, srcMac, 6);
+    pkt.battMv = static_cast<uint16_t>(qid & 0xFFFFu);
+    const uint32_t sec = (timeoutMs == 0u) ? 60u : ((timeoutMs + 500u) / 1000u);
+    pkt.slot = static_cast<uint8_t>((sec < 5u) ? 5u : ((sec > 255u) ? 255u : sec));
+    pkt.mood = (optionCount >= 2u && optionCount <= 4u) ? optionCount : 2u;
+    if (!targetMacOrNull || isBroadcastMac(targetMacOrNull)) {
+        copyCString("*", pkt.sid, sizeof(pkt.sid));
+    } else {
+        macToShortHex(targetMacOrNull, pkt.sid, sizeof(pkt.sid));
+    }
+    copyCString((prompt && prompt[0] != '\0') ? prompt : "Confirm?", pkt.label, sizeof(pkt.label));
+    copyCString((pipeOptions && pipeOptions[0] != '\0') ? pipeOptions : "Yes|No", pkt.subtext, sizeof(pkt.subtext));
+    finalizeLoraPacket(pkt);
+    return pkt;
+}
+
+LoraSwarmPacket buildQuestionClearLoraPacket(const uint8_t srcMac[6],
+                                             uint32_t qid, uint16_t seq) {
+    LoraSwarmPacket pkt{};
+    pkt.type = static_cast<uint8_t>(LoraMsgType::QuestionClear);
+    pkt.seq = seq;
+    if (srcMac) std::memcpy(pkt.srcMac, srcMac, 6);
+    pkt.battMv = static_cast<uint16_t>(qid & 0xFFFFu);
+    copyCString("*", pkt.sid, sizeof(pkt.sid));
+    finalizeLoraPacket(pkt);
+    return pkt;
+}
+
+LoraSwarmPacket buildQuestionAnswerLoraPacket(const uint8_t srcMac[6],
+                                              uint32_t qid, uint8_t answerIndex,
+                                              const char* optionText, uint16_t seq) {
+    LoraSwarmPacket pkt{};
+    pkt.type = static_cast<uint8_t>(LoraMsgType::QuestionAnswer);
+    pkt.seq = seq;
+    if (srcMac) std::memcpy(pkt.srcMac, srcMac, 6);
+    pkt.battMv = static_cast<uint16_t>(qid & 0xFFFFu);
+    pkt.slot = answerIndex;
+    copyCString((answerIndex != 255u && optionText) ? optionText : "", pkt.label, sizeof(pkt.label));
     finalizeLoraPacket(pkt);
     return pkt;
 }

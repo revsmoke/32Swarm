@@ -336,12 +336,70 @@ function drawSuperMicroMessage(ctx, msg, nowMs) {
   }
 }
 
-export function renderSuperOled(canvas, node, boards, virtualSessions, nowMs, identifyActive) {
+function drawSuperQuestion(ctx, q, nowMs) {
+  const fg = fgFor("needs_input");
+  ctx.fillStyle = BG;
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = fg;
+  ctx.fillRect(0, 0, W, 13);
+
+  ctx.fillStyle = BG;
+  ctx.font = "bold 9px ui-monospace, Menlo, monospace";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  ctx.fillText(`? ${(q.wirePrompt || q.prompt || "").slice(0, 14)}`, 4, 2);
+
+  const remSec = Math.max(1, Math.ceil((q.expiresAtMs - nowMs) / 1000));
+  ctx.textAlign = "right";
+  ctx.fillText(`${remSec}s`, W - 4, 2);
+
+  const opts = (q.wireOptions || "Yes|No").split("|").filter(Boolean).slice(0, 4);
+  const sel = Math.floor(nowMs / 1500) % Math.max(1, opts.length);
+  const pillW = Math.floor((W - 8 - (opts.length - 1) * 4) / Math.max(1, opts.length));
+  opts.forEach((opt, i) => {
+    const x = 4 + i * (pillW + 4);
+    const isSel = i === sel;
+    ctx.fillStyle = isSel ? fg : "#1e293b";
+    px(ctx, x, 22, pillW, 18);
+    ctx.fillStyle = isSel ? BG : "#e2e8f0";
+    ctx.font = "bold 8px ui-monospace, Menlo, monospace";
+    ctx.textAlign = "center";
+    ctx.fillText(opt.slice(0, Math.max(3, Math.floor(pillW / 5))), x + pillW / 2, 27);
+  });
+
+  ctx.fillStyle = "#334155";
+  px(ctx, 0, 53, W, 1);
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = "7px ui-monospace, Menlo, monospace";
+  ctx.textAlign = "left";
+  ctx.fillText("1x:Pick Hold:OK 2x:X", 3, 55);
+}
+
+function questionTargetsSuperNode(q, node, nowMs) {
+  if (!q || q.status !== "pending" || q.expiresAtMs <= nowMs) return false;
+  const targets = Array.isArray(q.targetMacs) ? q.targetMacs : [];
+  return targets.includes("*") || targets.includes("super") || targets.includes(node.mac);
+}
+
+export function renderSuperOled(
+  canvas,
+  node,
+  boards,
+  virtualSessions,
+  nowMs,
+  identifyActive,
+  activeQuestion = null,
+) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
 
   if (identifyActive) {
     drawIdentifyScreen(ctx, node, nowMs);
+    return;
+  }
+
+  if (questionTargetsSuperNode(activeQuestion, node, nowMs)) {
+    drawSuperQuestion(ctx, activeQuestion, nowMs);
     return;
   }
 

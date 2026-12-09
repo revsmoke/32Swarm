@@ -28,15 +28,19 @@ Canonical contract shared by the ESP32-C3 unified firmware (`lib/core/` + `src/`
 {"type":"conductor_hello","tick":42}
 {"type":"set_board","mac":"B8:F8:62:38:61:64","slot":2,"mood":"thinking","label":"Claude","subtext":"Writing tests","identify":false}
 {"type":"broadcast_mood","mood":"done","label":"Swarm","subtext":"All green!"}
+{"type":"question_ask","mac":"FF:FF:FF:FF:FF:FF","qid":7,"prompt":"Deploy v2.4?","options":"Ship|Dry|Skip","timeoutMs":60000}
+{"type":"question_clear","qid":7}
 ```
-* `mac` is uppercase colon-separated (`AA:BB:CC:DD:EE:FF`).
+* `mac` is uppercase colon-separated (`AA:BB:CC:DD:EE:FF`; `FF:FF:FF:FF:FF:FF` for broadcast).
 * `identify: true` flashes an inverted `#<slot>` + last-4-MAC screen for 2.5 seconds.
+* `question_ask` carries `prompt` (`<= 15` ASCII chars), pipe-packed `options` (`2–4` choices, `<= 19` ASCII chars), `timeoutMs` (`5000..300000`), and optional `"superOnly": true`. While a question is active on a board, **1x Click** cycles options, **Hold** submits, and **2x Click** cancels.
 
 ### Conductor → Daemon
 ```json
 {"type":"board_seen","mac":"B8:F8:62:37:52:D0","role":"conductor","slot":1,"mood":"idle","showingLabel":false,"sleeping":false,"rssi":0,"uptime":12345}
 {"type":"board_seen","mac":"B8:F8:62:38:61:64","role":"satellite","slot":2,"mood":"thinking","showingLabel":false,"sleeping":false,"rssi":-44,"uptime":12000}
 {"type":"button","mac":"B8:F8:62:38:61:64","gesture":"double","showingLabel":false,"sleeping":false,"acked":true}
+{"type":"question_answer","mac":"B8:F8:62:38:61:64","qid":7,"index":0,"option":"Ship","cancelled":false,"via":"espnow","rssi":-44}
 ```
 
 ## 3. ESP-NOW Binary Packet (`65` bytes, Wi-Fi STA Channel `1`, `WIFI_POWER_15dBm`)
@@ -47,7 +51,7 @@ All messages are transmitted via the broadcast peer `FF:FF:FF:FF:FF:FF` and filt
 struct __attribute__((packed)) SwarmPacket {
   uint8_t  magic[2];     // {'S', 'F'}
   uint8_t  version;      // 1
-  uint8_t  type;         // 1=HELLO, 2=CONDUCTOR_BEACON, 3=STATE_UPDATE, 4=BUTTON_EVENT
+  uint8_t  type;         // 1=HELLO, 2=CONDUCTOR_BEACON, 3=STATE_UPDATE, 4=BUTTON_EVENT, 5=QUESTION_ASK, 6=QUESTION_CLEAR, 7=QUESTION_ANSWER
   uint8_t  srcMac[6];
   uint8_t  targetMac[6]; // FF:FF:FF:FF:FF:FF for broadcast
   uint32_t swarmTick;    // Synced animation clock from Conductor

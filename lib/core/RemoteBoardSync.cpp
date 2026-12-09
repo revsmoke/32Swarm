@@ -189,6 +189,16 @@ bool parseRemoteBoardSyncJson(const char* body, RemoteBoardSyncData& out) {
             uint32_t v = 0;
             if (parseJsonUint32(p, v)) out.microMsgMs = v;
             else valOk = skipJsonValue(p);
+        } else if (std::strcmp(key, "qid") == 0) {
+            if (!parseJsonUint32(p, out.qid)) valOk = skipJsonValue(p);
+        } else if (std::strcmp(key, "qPrompt") == 0) {
+            if (*p == '"') valOk = parseJsonString(p, out.qPrompt, sizeof(out.qPrompt));
+            else valOk = skipJsonValue(p);
+        } else if (std::strcmp(key, "qOptions") == 0) {
+            if (*p == '"') valOk = parseJsonString(p, out.qOptions, sizeof(out.qOptions));
+            else valOk = skipJsonValue(p);
+        } else if (std::strcmp(key, "qMs") == 0) {
+            if (!parseJsonUint32(p, out.qMs)) valOk = skipJsonValue(p);
         } else {
             valOk = skipJsonValue(p);
         }

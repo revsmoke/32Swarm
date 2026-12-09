@@ -110,6 +110,9 @@ export function formatActivityLog(ev: ActivityEvent): string {
   if (ev.kind === "message") {
     return `[32swarm] [msg] ${ev.target} ${ev.title}: ${ev.text} (${ev.durationMs}ms)`;
   }
+  if (ev.kind === "question") {
+    return `[32swarm] [qa] #${ev.qid} "${ev.prompt}" -> ${ev.detail}`;
+  }
   const detail =
     ev.gesture === "double"
       ? ev.acked

@@ -90,6 +90,10 @@ void C3WifiBridge::disconnectAndRestoreChannel(uint8_t espNowChannel, EspNowTran
     transport.restoreChannel(espNowChannel);
 }
 
+int C3WifiBridge::rssi() const {
+    return connected_ ? static_cast<int>(WiFi.RSSI()) : 0;
+}
+
 C3WifiBridge::PollStatus C3WifiBridge::pollBoardSync(const core::SwarmNodeState& state,
                                                      uint32_t nowMs,
                                                      core::RemoteBoardSyncData& out) {

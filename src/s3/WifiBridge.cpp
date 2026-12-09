@@ -124,6 +124,10 @@ void WifiBridge::disconnectAndRestoreChannel(uint8_t espNowChannel) {
     esp_wifi_set_promiscuous(false);
 }
 
+int WifiBridge::rssi() const {
+    return connected_ ? static_cast<int>(WiFi.RSSI()) : 0;
+}
+
 bool WifiBridge::pollSync(bool usbDaemonActive,
                           const uint8_t selfMac[6], uint8_t battPct, uint16_t battMv,
                           core::SuperSessionTable& sessions, uint32_t nowMs,

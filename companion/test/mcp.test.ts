@@ -176,10 +176,12 @@ describe("Phase 17: 32Swarm MCP Server (/mcp) & Built-In MCP Client Manager", ()
 
     const toolsList = await directClient.listTools();
     expect(toolsList.tools.map((t) => t.name).sort()).toEqual([
+      "swarm_ask_question",
       "swarm_broadcast_mood",
       "swarm_configure_wifi",
       "swarm_control_demo_or_reset",
       "swarm_diagnose_system",
+      "swarm_get_question_status",
       "swarm_get_status",
       "swarm_identify_node",
       "swarm_network_status",
@@ -196,6 +198,7 @@ describe("Phase 17: 32Swarm MCP Server (/mcp) & Built-In MCP Client Manager", ()
       "swarm://logs/recent",
       "swarm://protocols/espnow",
       "swarm://protocols/lora",
+      "swarm://questions",
       "swarm://status",
     ]);
 
@@ -307,8 +310,8 @@ describe("Phase 17: 32Swarm MCP Server (/mcp) & Built-In MCP Client Manager", ()
       server: { connected: boolean; tools: unknown[]; resources: unknown[]; prompts: unknown[] };
     };
     expect(connBody.server.connected).toBe(true);
-    expect(connBody.server.tools).toHaveLength(11);
-    expect(connBody.server.resources).toHaveLength(6);
+    expect(connBody.server.tools).toHaveLength(13);
+    expect(connBody.server.resources).toHaveLength(7);
     expect(connBody.server.prompts).toHaveLength(3);
 
     // Run tool via /api/mcp-clients/:id/tools/call WITH sendToBoards -> beams straight to OLEDs!

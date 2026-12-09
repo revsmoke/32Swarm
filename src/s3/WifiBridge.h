@@ -20,6 +20,7 @@ public:
     bool isConfigured() const { return configured_; }
     bool isConnected() const { return connected_; }
     bool isStaActive() const { return staStarted_ || connected_; }
+    int rssi() const;
 
     // Polls /api/remote/sync every 2s when configured and USB daemon is inactive
     bool pollSync(bool usbDaemonActive,

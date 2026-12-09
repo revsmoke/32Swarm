@@ -22,6 +22,8 @@ import { handleMcpRoute } from "./mcp/mcpRoutes.js";
 import { isSwarmMood, type ActivityEvent, type DaemonCommand, type LoraEventRecord } from "./protocol.js";
 import { NetworkAdminService } from "./networkAdmin.js";
 import { handleNetworkRoute } from "./networkRoutes.js";
+import { QuestionManager } from "./questionManager.js";
+import { handleQuestionRoute } from "./questionRoutes.js";
 import { handleRemoteRoute } from "./remoteRoutes.js";
 import type { Transport, TransportStatus } from "./serialBridge.js";
 import { SwarmStore } from "./store.js";
@@ -72,6 +74,7 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
     });
   const mcpClients = new McpClientManager(options.mcpClientsPath);
   const boardFlasher = options.boardFlasher ?? new BoardFlasherService({ projectRoot: repoRoot });
+  const questions = new QuestionManager();
   const superSync = new SuperBoardSyncTracker();
   const wifiCommandQueue = new WifiCommandQueue();
   let boundPort = requestedPort;
@@ -115,6 +118,8 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
     virtualSessions: store.getVirtualSessions(),
     superNodes: store.getSuperNodes(),
     preferredConductorMac: networkAdmin.getPreferredConductorMac(),
+    activeQuestion: questions.getActiveQuestion(),
+    questions: questions.listQuestions(),
     events: store.getEvents(),
     demoRunning: demo.isRunning(),
     transport: transport.status(),
@@ -170,12 +175,22 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
       if (msg.action === "ping") options.onRemotePing?.(actionRes.event);
       return;
     }
+    if (msg.type === "question_answer") {
+      questions.resolveQuestion(
+        msg.qid,
+        { index: msg.index, cancelled: msg.cancelled, mac: msg.mac, via: msg.via, optionText: msg.option },
+        store,
+        dispatchCommand,
+      );
+      return;
+    }
     store.handleMessage(msg);
   });
   const unsubStatus = transport.onStatusChange?.((st) => {
     scheduleResyncIfNeeded(st);
     broadcastSnapshot();
   });
+  const unsubQuestions = questions.subscribe(() => broadcastSnapshot());
   const unsubStore = store.subscribe((ev) => {
     if (ev.kind === "event" && ev.activityEvent) {
       logger?.(formatActivityLog(ev.activityEvent));
@@ -217,6 +232,7 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
           demo,
           transport: commandTransport,
           networkAdmin,
+          questions,
           repoRoot,
           port: boundPort,
           allowLan,
@@ -227,6 +243,7 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
         return;
       }
 
+      if (await handleQuestionRoute(method, pathname, req, res, { store, questions, dispatch: dispatchCommand })) return;
       if (await handleMcpClientRoute(method, pathname, req, res, { mcpClients, store, transport: commandTransport, logger })) return;
       if (await handleFlashRoute(method, pathname, req, res, { flasher: boardFlasher, networkAdmin, transport: commandTransport, store, logger })) return;
       if (await handleNetworkRoute(method, pathname, req, res, { networkAdmin, transport: commandTransport, store, port: boundPort, allowLan, logger })) return;
@@ -234,6 +251,7 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
       if (
         await handleRemoteRoute(method, pathname, req, res, {
           store,
+          questions,
           authToken: networkAdmin.getActiveAuthToken() || undefined,
           sendCommand: dispatchCommand,
           onRemotePing: options.onRemotePing,
@@ -445,7 +463,9 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
       wifiCommandQueue.clear();
       unsubTransport();
       unsubStatus?.();
+      unsubQuestions();
       unsubStore();
+      questions.dispose();
       for (const ws of clients) ws.terminate();
       clients.clear();
       await new Promise<void>((resolveClose) => wss.close(() => resolveClose()));

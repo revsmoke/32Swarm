@@ -7,6 +7,7 @@
 #include "HeltecBoard.h"
 #include "LoraProtocol.h"
 #include "LoraTransport.h"
+#include "QuestionState.h"
 #include "SuperOledRenderer.h"
 #include "SuperRelayHelpers.h"
 #include "SuperSessionTable.h"
@@ -25,6 +26,7 @@ constexpr uint32_t IDENTIFY_MS = 6000, WIFI_CND_TTL_MS = 12000, LORA_REFRESH_MS 
 core::ButtonDetector gButton;
 core::SwarmNodeState gNode;
 core::SuperSessionTable gSessions;
+core::QuestionState gQuestion;
 SuperOledRenderer gOled;
 EspNowBridge gEspNow;
 LoraTransport gLora;
@@ -157,6 +159,29 @@ void executeCommandLine(const char* line, uint32_t nowMs, bool fromUsb) {
                 gNode.selfMac(), cmd.mac, title, cmd.subtext, mood, sec, gLoraTx.nextSeq()));
             std::snprintf(gTicker, sizeof(gTicker), "MSG %s", title);
         }
+    } else if (cmd.type == core::DaemonCmdType::QuestionAsk) {
+        char parsedOpts[core::MAX_QUESTION_OPTIONS][core::QUESTION_OPTION_SIZE];
+        const uint8_t optCount = core::QuestionState::parsePipeOptions(cmd.subtext, parsedOpts);
+        const bool isSelf = core::macEquals(cmd.mac, gNode.selfMac());
+        const bool isBcast = core::isBroadcastMac(cmd.mac);
+        if (isSelf || isBcast) {
+            gQuestion.ask(cmd.qid, cmd.label, cmd.subtext, cmd.durationMs, nowMs);
+        }
+        if (!cmd.superOnly && (!isSelf || isBcast) && gNode.isConductor()) {
+            gEspNow.broadcastReliably(core::buildQuestionAskPacket(
+                gNode.selfMac(), cmd.mac, cmd.qid, cmd.label, cmd.subtext, optCount, cmd.durationMs));
+        }
+        if (!isSelf || isBcast) {
+            gLoraTx.enqueuePrebuilt(core::buildQuestionAskLoraPacket(
+                gNode.selfMac(), cmd.mac, cmd.qid, cmd.label, cmd.subtext, optCount, cmd.durationMs, gLoraTx.nextSeq()));
+            std::snprintf(gTicker, sizeof(gTicker), "Q#%lu %s", static_cast<unsigned long>(cmd.qid), cmd.label);
+        }
+    } else if (cmd.type == core::DaemonCmdType::QuestionClear) {
+        gQuestion.clear(cmd.qid);
+        if (gNode.isConductor()) {
+            gEspNow.broadcastReliably(core::buildQuestionClearPacket(gNode.selfMac(), cmd.qid));
+        }
+        gLoraTx.enqueuePrebuilt(core::buildQuestionClearLoraPacket(gNode.selfMac(), cmd.qid, gLoraTx.nextSeq()));
     }
 }
 
@@ -196,8 +221,22 @@ void pollLora(uint32_t nowMs) {
         }
         return;
     }
+    if (type == core::LoraMsgType::QuestionAsk) {
+        if (s3relay::isMicroMsgTargetedAtSelf(rx.packet.sid, gNode.selfMac())) {
+            const uint32_t timeoutMs = static_cast<uint32_t>(rx.packet.slot ? rx.packet.slot : 60u) * 1000u;
+            gQuestion.ask(rx.packet.battMv, rx.packet.label, rx.packet.subtext, timeoutMs, nowMs);
+            Serial.printf("# LoRa RX question qid=%u prompt=%s rssi=%d snr=%.1f\n",
+                          static_cast<unsigned>(rx.packet.battMv), rx.packet.label,
+                          rx.rssi, static_cast<double>(rx.snr));
+        }
+        return;
+    }
+    if (type == core::LoraMsgType::QuestionClear) {
+        gQuestion.clear(rx.packet.battMv);
+        return;
+    }
     if (isAnyConductor()) {
-        char json[224];
+        char json[256];
         if (type == core::LoraMsgType::SuperHeartbeat) {
             core::formatSuperSeenJson(json, sizeof(json), rx.packet.srcMac, false, rx.rssi, rx.snr,
                                       rx.packet.battPct, rx.packet.battMv, rx.packet.slot, nowMs);
@@ -208,6 +247,14 @@ void pollLora(uint32_t nowMs) {
             core::formatRemoteActionJson(json, sizeof(json), rx.packet.srcMac, rx.packet.sid, act, rx.rssi, rx.snr);
             forwardUpstreamEvent(json);
             std::snprintf(gTicker, sizeof(gTicker), "ACT %s %s", core::actionToString(act), rx.packet.sid);
+        } else if (type == core::LoraMsgType::QuestionAnswer) {
+            const bool cancelled = (rx.packet.slot == core::QUESTION_CANCEL_INDEX);
+            core::formatQuestionAnswerJson(json, sizeof(json), rx.packet.srcMac, rx.packet.battMv,
+                                           cancelled ? -1 : static_cast<int>(rx.packet.slot),
+                                           rx.packet.label, cancelled, "lora", rx.rssi, rx.snr);
+            forwardUpstreamEvent(json);
+            std::snprintf(gTicker, sizeof(gTicker), "ANS #%u %s",
+                          static_cast<unsigned>(rx.packet.battMv), cancelled ? "X" : rx.packet.label);
         }
     } else {
         if (gHasLastRxSeq && rx.packet.seq == gLastRxSeq) return;
@@ -251,8 +298,9 @@ void setup() {
 void loop() {
     const uint32_t nowMs = millis();
     s3relay::pollSerialLines(gSerialBuf, SERIAL_LINE_MAX, gSerialLen, handleUsbLine, nowMs);
-    s3relay::relayEspNowToSerial(gEspNow, gC3Peers, gNode.selfMac(), gNode.isConductor(), nowMs);
+    s3relay::relayEspNowToSerial(gEspNow, gC3Peers, gNode.selfMac(), gNode.isConductor(), nowMs, forwardUpstreamEvent);
     pollLora(nowMs);
+    gQuestion.checkExpiry(nowMs);
     if (gLoraTx.pump(gLora, nowMs)) gLedFlashUntilMs = nowMs + 80u;
     if (gIdentifyActive && (nowMs - gIdentifyStartMs) >= IDENTIFY_MS) gIdentifyActive = false;
 
@@ -263,7 +311,32 @@ void loop() {
     if ((nowMs - gLastBattMs) >= BATT_READ_MS) { gLastBattMs = nowMs; heltec::readBattery(gBattPct, gBattMv); }
 
     const core::ButtonEvent ev = gButton.update(heltec::isPrgButtonHigh(), nowMs);
-    if (ev == core::ButtonEvent::SingleClick && gNode.isMicroMessageActive(nowMs)) {
+    if (ev != core::ButtonEvent::None && gQuestion.isActive(nowMs)) {
+        const auto res = gQuestion.onButton(ev, nowMs);
+        if (res.fired) {
+            char json[256];
+            if (gNode.isConductor()) {
+                core::formatQuestionAnswerJson(json, sizeof(json), gNode.selfMac(), res.qid,
+                                               res.cancelled ? -1 : static_cast<int>(res.answerIndex),
+                                               res.optionText, res.cancelled, "usb", 0, 0.0f);
+                Serial.println(json);
+            } else if (gWifiConductorActive && gWifi.isConnected()) {
+                core::formatQuestionAnswerJson(json, sizeof(json), gNode.selfMac(), res.qid,
+                                               res.cancelled ? -1 : static_cast<int>(res.answerIndex),
+                                               res.optionText, res.cancelled, "wifi", gWifi.rssi(), 0.0f);
+                gWifi.postEvent(json);
+            } else {
+                gLoraTx.enqueuePrebuilt(core::buildQuestionAnswerLoraPacket(
+                    gNode.selfMac(), res.qid, res.answerIndex, res.optionText, gLoraTx.nextSeq()));
+                if (gWifi.isConnected()) {
+                    core::formatQuestionAnswerJson(json, sizeof(json), gNode.selfMac(), res.qid,
+                                                   res.cancelled ? -1 : static_cast<int>(res.answerIndex),
+                                                   res.optionText, res.cancelled, "wifi", gWifi.rssi(), 0.0f);
+                    gWifi.postEvent(json);
+                }
+            }
+        }
+    } else if (ev == core::ButtonEvent::SingleClick && gNode.isMicroMessageActive(nowMs)) {
         gNode.dismissMicroMessage();
     } else if (ev != core::ButtonEvent::None && !isAnyConductor()) {
         const auto out = gSessions.handleButton(ev);
@@ -328,11 +401,14 @@ void loop() {
         }
     }
 
+    const bool qPending = gQuestion.isActive(nowMs);
+    const bool qPulse = qPending && ((nowMs % 900u) < 160u);
     const bool msgActive = gNode.isMicroMessageActive(nowMs);
     const bool msgBlip = msgActive && ((nowMs - gNode.microMsgStartMs()) < 1000u) &&
                          (((nowMs - gNode.microMsgStartMs()) % 250u) < 120u);
     heltec::setWhiteLed(gIdentifyActive ? (((nowMs / 100u) % 2u) == 0u)
-                                        : (msgBlip || (gSessions.hasAlertSession() && ((nowMs % 700u) < 220u)) ||
+                                        : (qPulse || msgBlip ||
+                                           (gSessions.hasAlertSession() && ((nowMs % 700u) < 220u)) ||
                                            (nowMs < gLedFlashUntilMs)));
 
     if ((nowMs - gLastRenderMs) >= RENDER_MS) {
@@ -342,7 +418,7 @@ void loop() {
             gC3Peers.activeCount(nowMs), gLora.txCount(), gLora.rxCount(),
             gHasLoraLink, gLastLoraRssi, gLastLoraSnr, gBattPct, gIdentifyActive, msgActive,
             gNode.selfMac(), gNode.microMsgTitle(), gNode.microMsgText(),
-            gTicker, (nowMs < gToastUntilMs) ? gToast : nullptr
+            gTicker, (nowMs < gToastUntilMs) ? gToast : nullptr, &gQuestion
         };
         gOled.render(gSessions, st, nowMs);
     }

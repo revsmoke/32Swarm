@@ -30,6 +30,8 @@ export interface ParsedRemoteBoardQuery {
   uptime: number;
 }
 
+import type { QuestionRecord } from "./questionManager.js";
+
 export interface RemoteBoardSyncPayload {
   ok: true;
   tick: number;
@@ -44,6 +46,10 @@ export interface RemoteBoardSyncPayload {
   microMsgText: string;
   microMsgMood: SwarmMood;
   microMsgMs: number;
+  qid: number;
+  qPrompt: string;
+  qOptions: string;
+  qMs: number;
 }
 
 function parseBoolParam(raw: string | null): boolean {
@@ -134,10 +140,15 @@ export function buildRemoteBoardPayload(
   board: BoardRecord,
   tick: number,
   nowMs: number,
+  activeQuestion?: QuestionRecord,
 ): RemoteBoardSyncPayload {
   const identifyActive = Boolean(board.identifyUntilMs && board.identifyUntilMs > nowMs);
   const activeMsg =
     board.microMessage && board.microMessage.expiresAtMs > nowMs ? board.microMessage : undefined;
+  const activeQ =
+    activeQuestion && activeQuestion.status === "pending" && activeQuestion.expiresAtMs > nowMs
+      ? activeQuestion
+      : undefined;
 
   return {
     ok: true,
@@ -155,5 +166,9 @@ export function buildRemoteBoardPayload(
     microMsgMs: activeMsg
       ? Math.max(1000, Math.min(30000, Math.floor(activeMsg.expiresAtMs - nowMs)))
       : 0,
+    qid: activeQ ? activeQ.id : 0,
+    qPrompt: activeQ ? activeQ.wirePrompt : "",
+    qOptions: activeQ ? activeQ.wireOptions : "",
+    qMs: activeQ ? Math.max(1000, Math.min(300000, Math.floor(activeQ.expiresAtMs - nowMs))) : 0,
   };
 }

@@ -125,8 +125,50 @@ server.registerTool(
   async () => asToolRes(await daemonFetch("/api/network/scan", "POST", {})),
 );
 
+server.registerTool(
+  "swarm_ask_question",
+  {
+    title: "Ask Interactive Hardware Question",
+    description:
+      "Sends a Yes/No or multiple-choice (2-4 options) question to physical OLED boards, Super-Nodes, and HUD, waiting by default for the user's button press.",
+    inputSchema: {
+      prompt: z.string().min(1).max(80),
+      options: z.array(z.string().min(1).max(24)).min(2).max(4).optional(),
+      target: z.union([z.string(), z.number()]).optional(),
+      timeoutMs: z.number().int().min(5000).max(300000).optional(),
+      waitForAnswer: z.boolean().optional(),
+    },
+    outputSchema: AnyObj,
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  async (args) =>
+    asToolRes(
+      await daemonFetch("/api/questions", "POST", {
+        ...args,
+        wait: args.waitForAnswer !== false,
+      }),
+    ),
+);
+
+server.registerTool(
+  "swarm_get_question_status",
+  {
+    title: "Get Hardware Question Status",
+    description: "Returns active and recent hardware questions or a specific question by ID.",
+    inputSchema: { id: z.number().int().min(1).optional() },
+    outputSchema: AnyObj,
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  async (args) =>
+    asToolRes(await daemonFetch(args.id !== undefined ? `/api/questions/${args.id}` : "/api/questions")),
+);
+
 server.registerResource("status", "swarm://status", { title: "Live 32Swarm Status", mimeType: "application/json" }, async (uri) => ({
   contents: [{ uri: uri.href, mimeType: "application/json", text: JSON.stringify(await daemonFetch("/api/boards"), null, 2) }],
+}));
+
+server.registerResource("questions", "swarm://questions", { title: "Interactive Hardware Questions", mimeType: "application/json" }, async (uri) => ({
+  contents: [{ uri: uri.href, mimeType: "application/json", text: JSON.stringify(await daemonFetch("/api/questions"), null, 2) }],
 }));
 
 const transport = new StdioServerTransport();

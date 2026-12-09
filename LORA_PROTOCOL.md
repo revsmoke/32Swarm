@@ -11,6 +11,8 @@ All `v1` commands (`conductor_hello`, `set_board`, `broadcast_mood`) work identi
 {"type":"session_remove","sid":"demo-ses-5"}
 {"type":"super_identify","mac":"90:70:69:83:77:A8"}
 {"type":"wifi_config","ssid":"MyWiFi","pass":"secret","url":"http://192.168.1.50:4242","token":""}
+{"type":"question_ask","mac":"FF:FF:FF:FF:FF:FF","qid":7,"prompt":"Deploy v2.4?","options":"Ship|Dry|Skip","timeoutMs":60000,"superOnly":false}
+{"type":"question_clear","qid":7}
 ```
 * `slot`: `1..4` if on a physical C3 board, `0` if Virtual Overflow session.
 * `sid`: session ID string (trimmed to last 12 chars if longer, max 15 chars on wire).
@@ -21,6 +23,7 @@ All `v1` events (`board_seen`, `button`) work identically, PLUS:
 ```json
 {"type":"super_seen","mac":"90:70:69:83:77:A8","role":"super_satellite","rssi":-42,"snr":10.5,"battPct":88,"battMv":4060,"sessions":4,"uptime":12345}
 {"type":"remote_action","mac":"90:70:69:83:77:A8","sid":"demo-ses-3","action":"ack","rssi":-42,"snr":10.5}
+{"type":"question_answer","mac":"90:70:69:83:77:A8","qid":7,"index":0,"option":"Ship","cancelled":false,"via":"lora","rssi":-42,"snr":10.5}
 ```
 * `action` values: `"ack"` | `"ping"` | `"promote"` | `"sleep"`
 
@@ -32,7 +35,7 @@ All `v1` events (`board_seen`, `button`) work identically, PLUS:
 struct __attribute__((packed)) LoraSwarmPacket {
   uint8_t  magic[2];     // {'S', 'L'} (Swarm LoRa)
   uint8_t  version;      // 1
-  uint8_t  type;         // 1=SESSION_SYNC, 2=SESSION_REMOVE, 3=REMOTE_ACTION, 4=SUPER_HEARTBEAT, 5=SUPER_IDENTIFY (target MAC string in subtext)
+  uint8_t  type;         // 1=SESSION_SYNC, 2=SESSION_REMOVE, 3=REMOTE_ACTION, 4=SUPER_HEARTBEAT, 5=SUPER_IDENTIFY, 6=MICRO_MESSAGE, 7=QUESTION_ASK, 8=QUESTION_CLEAR, 9=QUESTION_ANSWER
   uint16_t seq;          // Monotonic sequence number for dedup/ack
   uint8_t  srcMac[6];
   uint8_t  slot;         // 0=virtual, 1..4=physical board slot
@@ -50,6 +53,7 @@ struct __attribute__((packed)) LoraSwarmPacket {
 ## 3. Wi-Fi & Tailscale Bridge Endpoints (Mac Companion Daemon)
 * Bind `HOST` env var (default `127.0.0.1`, or `0.0.0.0` when `ALLOW_LAN=1` for LAN/Tailscale Wi-Fi boards!).
 * Optional `SWARM_AUTH_TOKEN` env var: when set, remote `/api/remote/*` endpoints require `Authorization: Bearer <token>` (ideal for `tailscale funnel 4242` from anywhere on Earth!).
-* `GET /api/remote/sync` — returns compact JSON array of current sessions (`boards` + `virtualSessions`) + `tick` for Wi-Fi-connected Super-Conductor or remote ESP32 nodes!
-* `POST /api/remote/event` — accepts `board_seen`, `super_seen`, `button`, or `remote_action` JSON from Wi-Fi-connected Super-Conductor / remote ESP32 nodes!
+* `GET /api/remote/sync` — returns compact JSON array of current sessions (`boards` + `virtualSessions`), `activeQuestion`, `promoteConductor`, queued `commands`, and `tick` for Wi-Fi-connected Super-Conductor or remote ESP32 nodes!
+* `GET /api/remote/board` — per-board Wi-Fi fallback sync for `0.42"` ESP32-C3 faces (includes `qid`, `qPrompt`, `qOptions`, `qMs` when an active question targets that board).
+* `POST /api/remote/event` — accepts `board_seen`, `super_seen`, `button`, `remote_action`, or `question_answer` JSON from Wi-Fi-connected Super-Conductor / remote ESP32 nodes!
 * `GET /api/super` — returns live Super-Conductor & Super-Satellite telemetry (`rssi`, `snr`, `battPct`, `battMv`, `online`).

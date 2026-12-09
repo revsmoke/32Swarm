@@ -5,6 +5,7 @@
 
 #include "HeltecBoard.h"
 #include "SuperFaceArt.h"
+#include "SuperQuestionArt.h"
 
 namespace {
 
@@ -59,6 +60,10 @@ void SuperOledRenderer::render(const core::SuperSessionTable& sessions,
 
     if (st.identifyActive) {
         drawIdentifyOverlay(st, nowMs);
+    } else if (st.question && st.question->isActive(nowMs)) {
+        s3q::drawSuperQuestion(u8g2_, *st.question, nowMs);
+    } else if (st.question && st.question->isToastActive(nowMs)) {
+        s3q::drawSuperQuestionToast(u8g2_, *st.question);
     } else if (st.microMsgActive) {
         drawMicroMessageOverlay(st);
     } else if (st.isConductor) {

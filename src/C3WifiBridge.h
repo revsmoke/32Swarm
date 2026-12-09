@@ -21,6 +21,7 @@ public:
     bool isConfigured() const { return configured_; }
     bool isConnected() const { return connected_; }
     bool isStaActive() const { return staStarted_ || connected_; }
+    int rssi() const;
 
     PollStatus pollBoardSync(const core::SwarmNodeState& state, uint32_t nowMs,
                              core::RemoteBoardSyncData& out);

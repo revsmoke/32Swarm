@@ -41,7 +41,10 @@ enum class SwarmMsgType : uint8_t {
     Hello = 1,
     ConductorBeacon = 2,
     StateUpdate = 3,
-    ButtonEvent = 4
+    ButtonEvent = 4,
+    QuestionAsk = 5,
+    QuestionClear = 6,
+    QuestionAnswer = 7
 };
 
 struct __attribute__((packed)) SwarmPacket {
@@ -69,7 +72,9 @@ enum class DaemonCmdType : uint8_t {
     SetBoard,
     BroadcastMood,
     MicroMessage,
-    ConductorDemote
+    ConductorDemote,
+    QuestionAsk,
+    QuestionClear
 };
 
 struct DaemonCommand {
@@ -90,6 +95,8 @@ struct DaemonCommand {
     bool hasIdentify = false;
     uint32_t durationMs = 8000;
     bool hasDurationMs = false;
+    uint32_t qid = 0;
+    bool superOnly = false;
 };
 
 inline uint8_t clampMicroMsgSeconds(uint32_t durationMs) {
@@ -126,5 +133,11 @@ size_t formatBoardSeenJson(char* out, size_t outSize,
 size_t formatButtonEventJson(char* out, size_t outSize,
                              const uint8_t mac[6], SwarmGesture gesture,
                              bool showingLabel, bool sleeping, bool acked);
+
+size_t formatQuestionAnswerJson(char* out, size_t outSize,
+                                const uint8_t mac[6], uint32_t qid,
+                                int answerIndex, const char* option,
+                                bool cancelled, const char* via,
+                                int rssi, float snr);
 
 } // namespace core

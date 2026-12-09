@@ -7,6 +7,8 @@ const WIFI_FORWARDABLE_TYPES = new Set<DaemonCommand["type"]>([
   "broadcast_mood",
   "super_identify",
   "micro_message",
+  "question_ask",
+  "question_clear",
 ]);
 
 export function resyncSwarmStateToConductor(

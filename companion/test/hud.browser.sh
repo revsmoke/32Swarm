@@ -349,8 +349,8 @@ MCP_CHECK=$(playwright-cli -s="$SESSION" eval "() => ({
 })")
 echo "$MCP_CHECK"
 echo "$MCP_CHECK" | grep -q '/mcp'
-echo "$MCP_CHECK" | grep -q 'CONNECTED (11 tools)'
-echo "$MCP_CHECK" | grep -q '"toolCount": 11'
+echo "$MCP_CHECK" | grep -q 'CONNECTED (13 tools)'
+echo "$MCP_CHECK" | grep -q '"toolCount": 13'
 
 echo "[hud-e2e] Verifying Phase 19 remote Wi-Fi C3 card & teal WI-FI badge (using auto-generated Bearer token)..."
 AUTO_TOKEN=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).token || "")' "$TEMP_NET_CFG")
@@ -400,6 +400,40 @@ echo "$FLASH_DONE"
 echo "$FLASH_DONE" | grep -q '"pct": "100%"'
 echo "$FLASH_DONE" | grep -q 'Flash complete'
 echo "$FLASH_DONE" | grep -q 'Flashed! New Swarm Face is booting'
+
+echo "[hud-e2e] Verifying Phase 23 Interactive Hardware Questions (Ask mode -> Banner -> Answer -> Q&A feed)..."
+playwright-cli -s="$SESSION" eval "() => {
+  document.getElementById('cmd-mode-ask').click();
+  document.getElementById('ask-prompt').value = 'Deploy v2.4?';
+  document.getElementById('ask-options').value = 'Yes, No, Skip';
+  document.getElementById('ask-send-btn').click();
+}" >/dev/null
+sleep 0.4
+QA_BANNER=$(playwright-cli -s="$SESSION" eval "() => ({
+  visible: !document.getElementById('question-banner')?.hidden,
+  prompt: document.getElementById('question-banner-prompt')?.textContent?.trim(),
+  options: Array.from(document.querySelectorAll('#question-banner-actions .qa-opt-btn')).map(b => b.textContent?.trim())
+})")
+echo "$QA_BANNER"
+echo "$QA_BANNER" | grep -q '"visible": true'
+echo "$QA_BANNER" | grep -q 'Deploy v2.4?'
+echo "$QA_BANNER" | grep -q '"Yes"'
+echo "$QA_BANNER" | grep -q '"No"'
+echo "$QA_BANNER" | grep -q '"Skip"'
+
+playwright-cli -s="$SESSION" eval "() => {
+  document.querySelector('#question-banner-actions .qa-opt-btn[data-qa-index=\"0\"]')?.click();
+}" >/dev/null
+sleep 0.4
+QA_DONE=$(playwright-cli -s="$SESSION" eval "() => ({
+  bannerHidden: Boolean(document.getElementById('question-banner')?.hidden),
+  feed: document.getElementById('event-feed')?.textContent?.trim()
+})")
+echo "$QA_DONE"
+echo "$QA_DONE" | grep -q '"bannerHidden": true'
+echo "$QA_DONE" | grep -q 'Q&A'
+echo "$QA_DONE" | grep -q 'Deploy v2.4?'
+echo "$QA_DONE" | grep -q 'Yes (via Mission Control HUD)'
 
 echo "[hud-e2e] Checking browser console for errors..."
 CONSOLE_OUT=$(playwright-cli -s="$SESSION" console error)

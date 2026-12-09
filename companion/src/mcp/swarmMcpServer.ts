@@ -3,9 +3,11 @@ import { z } from "zod";
 import type { SwarmDemoController } from "../demo.js";
 import type { NetworkAdminService } from "../networkAdmin.js";
 import { SWARM_MOODS } from "../protocol.js";
+import type { QuestionManager } from "../questionManager.js";
 import type { Transport } from "../serialBridge.js";
 import type { SwarmStore } from "../store.js";
 import { collectSystemDiagnostics } from "./diagnostics.js";
+import { registerSwarmQuestionTools } from "./swarmMcpQuestions.js";
 import { registerSwarmResourcesAndPrompts } from "./swarmMcpResources.js";
 
 export interface SwarmMcpDeps {
@@ -13,6 +15,7 @@ export interface SwarmMcpDeps {
   demo: SwarmDemoController;
   transport: Transport;
   networkAdmin: NetworkAdminService;
+  questions: QuestionManager;
   repoRoot: string;
   port: number;
   allowLan: boolean;
@@ -407,6 +410,7 @@ export function createSwarmMcpServer(deps: SwarmMcpDeps): McpServer {
     },
   );
 
+  registerSwarmQuestionTools(server, deps);
   registerSwarmResourcesAndPrompts(server, deps, getStatusPayload);
   return server;
 }

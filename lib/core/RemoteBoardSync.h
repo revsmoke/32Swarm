@@ -25,6 +25,10 @@ struct RemoteBoardSyncData {
     char microMsgText[24] = "";
     SwarmMood microMsgMood = SwarmMood::Done;
     uint32_t microMsgMs = 8000;
+    uint32_t qid = 0;
+    char qPrompt[SWARM_LABEL_SIZE] = "";
+    char qOptions[SWARM_SUBTEXT_SIZE] = "";
+    uint32_t qMs = 0;
 };
 
 bool parseRemoteBoardSyncJson(const char* body, RemoteBoardSyncData& out);

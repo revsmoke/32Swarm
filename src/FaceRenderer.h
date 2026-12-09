@@ -3,6 +3,7 @@
 #include <U8g2lib.h>
 #include <cstdint>
 
+#include "QuestionState.h"
 #include "SwarmNodeState.h"
 
 class FaceRenderer {
@@ -12,7 +13,9 @@ public:
     bool begin();
     bool isReady() const { return ready_; }
 
-    void render(const core::SwarmNodeState& state, uint32_t nowMs, uint32_t syncAnimMs);
+    void render(const core::SwarmNodeState& state,
+                const core::QuestionState& question,
+                uint32_t nowMs, uint32_t syncAnimMs);
 
 private:
     void drawIdentifyOverlay(const core::SwarmNodeState& state);

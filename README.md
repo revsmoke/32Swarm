@@ -182,9 +182,10 @@ For full LAN (`ALLOW_LAN=1`), `tailscale funnel 4242`, and the C3 fallback wire 
 - **Double Click** — Instant remote **`ACK`** on the selected (or highest-priority alerting) session (or exit the Action Menu).
 - **Hold** — Open the **Action Menu** (`ACK`, `PING`, `PROMOTE`, `SLEEP`, `BACK`), then hold again to fire the highlighted action over 915 MHz LoRa / Wi-Fi! *(If no sessions are active, holding sends a quick `PING` back to your desk.)*
 
-### Virtual Overflow Faces & Board Swapping
-Running 5, 6, or 10 AI agents at once while you only have 4 physical boards on your desk? No problem:
+### Virtual Overflow Faces, 5+ Face Auto-Pagination & Board Swapping
+Running 5, 6, or 10 AI agents (or 5+ physical ESP32-C3 Swarm Faces!) at once? No problem:
 - **Virtual Overflow Faces:** Sessions beyond your physical boards appear automatically in the Web HUD as live animated virtual OLEDs (and still sync to your Pocket LoRa deck!).
+- **5+ Swarm Face Auto-Pagination on Super-Nodes:** Every online physical Swarm Face — even a brand-new idle board with no session yet — syncs to both `SUPER-CND` and `SUPER-SAT` (and their virtual HUD mirrors). When 5–8 Swarm Faces/sessions are active, `SUPER-CND` and `SUPER-SAT` Overview automatically paginate 4 rows per page every 3.5 seconds (`1/2`, `2/2`) while `SUPER-SAT` Focus slides its 4-pill top window (`+N` / `p2`) so every single face stays reachable.
 - **One-Click Swapping:** Use the dropdown on any physical board card to swap two boards instantly, or send any Virtual Overflow agent straight onto a physical desk board.
 
 ### Automatic `SUPER-CND` Failover, Auto-Failback & `★ PRIMARY` Selector
@@ -204,13 +205,29 @@ Want to beam a quick custom note ("Deploy live!", "Lunch in 5m", or an alert fro
   ```
 - **From AI Agents via MCP:** Just ask your AI assistant to call `swarm_send_micro_message`!
 
+### Interactive Questions (Yes/No & Multiple Choice)
+Now your AI agents (or scripts — or *you* from the dashboard!) don't just *show* status on your OLEDs — they can **ask you a question and get your real hardware button press back**:
+- **From the Web HUD:** Flip the Command Deck mode toggle from `Note` → **`Ask`**, pick a target (`All Boards`, `Super-Nodes Only`, or a specific `#2..#6` Swarm Face), type a short question + `2–4` comma-separated options (`Yes, No` or `Ship, Dry-Run, Skip`), choose a timeout (`30s/60s/120s`), and click **Ask Boards**.
+- **Answering on Physical Hardware (`BOOT` on ESP32-C3 / `PRG` on Heltec V4.3):**
+  - **Single Click** — Cycle through the answer options on screen (`> Yes`, `> No`, `> Skip`).
+  - **Press & Hold** — Lock in and submit your highlighted choice! That board flashes **`✓ SENT`**, logs the answer in the HUD (`Q&A`), and **first-answer-wins** immediately clears the question from every other board across ESP-NOW, 915 MHz LoRa, and Wi-Fi.
+  - **Double Click** — Dismiss / cancel the question.
+  - *(Prefer your mouse? Click any tactile option keycap or **Cancel** right inside the docked Active Question Banner in Mission Control!)*
+- **From curl / any script** (set `"wait": true` to block until a physical button press or HUD click returns the chosen answer!):
+  ```bash
+  curl -s -X POST http://127.0.0.1:4242/api/questions \
+    -H 'Content-Type: application/json' \
+    -d '{"target":"all","prompt":"Deploy v2.4?","options":["Ship","Dry-Run","Skip"],"timeoutMs":60000,"wait":true}'
+  ```
+- **From AI Agents via MCP:** Claude Code, Antigravity, or Codex can call **`swarm_ask_question`** (defaults to `waitForAnswer: true`, so the agent pauses until you click & hold your answer on a desk OLED or pocket LoRa deck and then acts directly on your reply!), check history via **`swarm_get_question_status`**, or read the live **`swarm://questions`** resource.
+
 ---
 
 ## 5. 32Swarm MCP Server & Built-In MCP Client
 
 32Swarm speaks the latest **Model Context Protocol (MCP)** in **both directions**:
-1. **32Swarm MCP Server** — Let Claude Code, OpenAI Codex, or Antigravity inspect your live boards, run full system diagnostics (`swarm_diagnose_system`), scan 2.4 GHz Wi-Fi, identify hardware, or beam micro-messages straight to your OLEDs!
-   - **Streamable HTTP (recommended, localhost-only):** `http://127.0.0.1:4242/mcp` (11 tools, 6 resources, 3 setup/troubleshooting prompts — strictly protected against DNS rebinding and external proxy headers).
+1. **32Swarm MCP Server** — Let Claude Code, OpenAI Codex, or Antigravity inspect your live boards, run full system diagnostics (`swarm_diagnose_system`), scan 2.4 GHz Wi-Fi, identify hardware, beam micro-messages, or ask interactive Yes/No & multiple-choice questions (`swarm_ask_question`) straight on your physical OLEDs!
+   - **Streamable HTTP (recommended, localhost-only):** `http://127.0.0.1:4242/mcp` (**13 tools, 7 resources, 3 setup/troubleshooting prompts** — strictly protected against DNS rebinding and external proxy headers).
    - **Stdio fallback:** `npm --prefix /path/to/32Swarm/companion run mcp:stdio` (proxies cleanly to the running daemon on `:4242` so it never fights over USB Serial!).
 
 **Quick Client Snippets:**

@@ -4,6 +4,7 @@
 #include <cstring>
 
 #include "BoardConfig.h"
+#include "QuestionOledC3.h"
 
 namespace {
 
@@ -36,12 +37,18 @@ bool FaceRenderer::begin() {
     return ready_;
 }
 
-void FaceRenderer::render(const core::SwarmNodeState& state, uint32_t nowMs, uint32_t syncAnimMs) {
+void FaceRenderer::render(const core::SwarmNodeState& state,
+                          const core::QuestionState& question,
+                          uint32_t nowMs, uint32_t syncAnimMs) {
     if (!ready_) return;
     u8g2_.clearBuffer();
     u8g2_.setDrawColor(1);
     if (state.isIdentifyActive(nowMs)) {
         drawIdentifyOverlay(state);
+    } else if (question.isActive(nowMs)) {
+        c3q::drawQuestionPrompt(u8g2_, question, nowMs);
+    } else if (question.isToastActive(nowMs)) {
+        c3q::drawQuestionToast(u8g2_, question);
     } else if (state.isMicroMessageActive(nowMs)) {
         drawMicroMessageOverlay(state);
     } else if (state.isShowingLabel()) {

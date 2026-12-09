@@ -3,6 +3,7 @@
 #include <U8g2lib.h>
 #include <cstdint>
 
+#include "QuestionState.h"
 #include "SuperSessionTable.h"
 
 struct SuperRenderStatus {
@@ -24,6 +25,7 @@ struct SuperRenderStatus {
     const char* microMsgText = nullptr;
     const char* ticker = nullptr;
     const char* toast = nullptr;
+    const core::QuestionState* question = nullptr;
 };
 
 class SuperOledRenderer {

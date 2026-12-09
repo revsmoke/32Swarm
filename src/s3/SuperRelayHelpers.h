@@ -8,6 +8,7 @@
 #include "EspNowBridge.h"
 #include "LoraProtocol.h"
 #include "LoraTransport.h"
+#include "QuestionState.h"
 #include "SwarmProtocol.h"
 
 namespace s3relay {
@@ -90,27 +91,34 @@ private:
 };
 
 inline void relayEspNowToSerial(EspNowBridge& espNow, C3PeerTracker& peers,
-                                const uint8_t selfMac[6], bool isConductor, uint32_t nowMs) {
+                                const uint8_t selfMac[6], bool isConductor, uint32_t nowMs,
+                                void (*onJson)(const char*) = nullptr) {
     S3EspNowRxFrame frame;
     while (espNow.popPacket(frame)) {
         const auto& pkt = frame.packet;
         if (!core::validatePacket(pkt) || core::macEquals(pkt.srcMac, selfMac) || !isConductor) continue;
         peers.markSeen(pkt.srcMac, nowMs);
-        char json[224];
+        char json[256];
         const auto type = static_cast<core::SwarmMsgType>(pkt.type);
         if (type == core::SwarmMsgType::Hello) {
             core::formatBoardSeenJson(json, sizeof(json), pkt.srcMac, false, pkt.slot,
                                       static_cast<core::SwarmMood>(pkt.mood),
                                       (pkt.flags & core::FLAG_SHOW_LABEL) != 0,
                                       (pkt.flags & core::FLAG_SLEEPING) != 0, frame.rssi, pkt.uptimeMs);
-            Serial.println(json);
+            if (onJson) onJson(json); else Serial.println(json);
         } else if (type == core::SwarmMsgType::ButtonEvent) {
             core::formatButtonEventJson(json, sizeof(json), pkt.srcMac,
                                         static_cast<core::SwarmGesture>(pkt.gesture),
                                         (pkt.flags & core::FLAG_SHOW_LABEL) != 0,
                                         (pkt.flags & core::FLAG_SLEEPING) != 0,
                                         (pkt.flags & core::FLAG_ACKED) != 0);
-            Serial.println(json);
+            if (onJson) onJson(json); else Serial.println(json);
+        } else if (type == core::SwarmMsgType::QuestionAnswer) {
+            const bool cancelled = (pkt.slot == core::QUESTION_CANCEL_INDEX);
+            core::formatQuestionAnswerJson(json, sizeof(json), pkt.srcMac, pkt.swarmTick,
+                                           cancelled ? -1 : static_cast<int>(pkt.slot),
+                                           pkt.label, cancelled, "espnow", frame.rssi, 0.0f);
+            if (onJson) onJson(json); else Serial.println(json);
         }
     }
 }
@@ -133,7 +141,7 @@ inline void pollSerialLines(char* buf, size_t maxLen, size_t& curLen,
 }
 
 inline bool isMicroMsgTargetedAtSelf(const char* sid, const uint8_t selfMac[6]) {
-    if (!sid || sid[0] == '\0' || std::strcmp(sid, "ALL") == 0) return true;
+    if (!sid || sid[0] == '\0' || std::strcmp(sid, "ALL") == 0 || std::strcmp(sid, "*") == 0) return true;
     char selfShort[5];
     core::macToShortHex(selfMac, selfShort, sizeof(selfShort));
     return std::strcmp(sid, selfShort) == 0;

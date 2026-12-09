@@ -6,6 +6,7 @@
 #include "EspNowTransport.h"
 #include "FaceRenderer.h"
 #include "LoraProtocol.h"
+#include "QuestionState.h"
 #include "RemoteBoardSync.h"
 #include "SwarmNodeState.h"
 #include "SwarmProtocol.h"
@@ -24,6 +25,7 @@ FaceRenderer gFace;
 EspNowTransport gTransport;
 C3WifiBridge gWifi;
 core::C3WifiFallbackPolicy gWifiPolicy;
+core::QuestionState gQuestion;
 
 char gSerialBuf[SERIAL_LINE_MAX];
 size_t gSerialLen = 0;
@@ -37,6 +39,8 @@ uint32_t gLocalTickDelta = 0;
 uint32_t gMoodChangedMs = 0;
 uint32_t gLastIdentifySeq = 0;
 uint32_t gLastMicroMsgSeq = 0;
+uint32_t gLastWifiQid = 0;
+bool gQuestionFromWifi = false;
 core::SwarmMood gPrevMood = core::SwarmMood::Idle;
 
 void trackMoodChange(uint32_t nowMs) {
@@ -63,6 +67,15 @@ void emitButtonJson(const uint8_t mac[6], core::SwarmGesture gesture,
                     bool showingLabel, bool sleeping, bool acked) {
     char json[192];
     core::formatButtonEventJson(json, sizeof(json), mac, gesture, showingLabel, sleeping, acked);
+    Serial.println(json);
+}
+
+void emitQuestionAnswerJson(const uint8_t mac[6], uint32_t qid, int answerIndex,
+                            const char* option, bool cancelled, const char* via,
+                            int rssi, float snr) {
+    char json[256];
+    core::formatQuestionAnswerJson(json, sizeof(json), mac, qid, answerIndex,
+                                   option, cancelled, via, rssi, snr);
     Serial.println(json);
 }
 
@@ -166,6 +179,26 @@ void handleDaemonLine(const char* line, uint32_t nowMs) {
         if (!isSelf || isBcast) {
             broadcastStateReliably(gState.buildMicroMessagePacket(cmd.mac, title, cmd.subtext, mood, sec, nowMs));
         }
+    } else if (cmd.type == core::DaemonCmdType::QuestionAsk) {
+        if (!cmd.superOnly) {
+            char parsedOpts[core::MAX_QUESTION_OPTIONS][core::QUESTION_OPTION_SIZE];
+            const uint8_t optCount = core::QuestionState::parsePipeOptions(cmd.subtext, parsedOpts);
+            const bool isSelf = core::macEquals(cmd.mac, gState.selfMac());
+            const bool isBcast = core::isBroadcastMac(cmd.mac);
+            if (isSelf || isBcast) {
+                gQuestion.ask(cmd.qid, cmd.label, cmd.subtext, cmd.durationMs, nowMs);
+                gQuestionFromWifi = false;
+                gLastWifiQid = cmd.qid;
+            }
+            if (!isSelf || isBcast) {
+                broadcastStateReliably(core::buildQuestionAskPacket(
+                    gState.selfMac(), cmd.mac, cmd.qid, cmd.label, cmd.subtext, optCount, cmd.durationMs));
+            }
+        }
+    } else if (cmd.type == core::DaemonCmdType::QuestionClear) {
+        gQuestion.clear(cmd.qid);
+        if (cmd.qid == 0u || cmd.qid == gLastWifiQid) gQuestionFromWifi = false;
+        broadcastStateReliably(core::buildQuestionClearPacket(gState.selfMac(), cmd.qid));
     }
 }
 
@@ -204,19 +237,39 @@ bool pollEspNowRx(uint32_t nowMs) {
                                (pkt.flags & core::FLAG_SHOW_LABEL) != 0,
                                (pkt.flags & core::FLAG_SLEEPING) != 0,
                                (pkt.flags & core::FLAG_ACKED) != 0);
+            } else if (type == core::SwarmMsgType::QuestionAnswer) {
+                const bool cancelled = (pkt.slot == core::QUESTION_CANCEL_INDEX);
+                emitQuestionAnswerJson(pkt.srcMac, pkt.swarmTick,
+                                       cancelled ? -1 : static_cast<int>(pkt.slot),
+                                       pkt.label, cancelled, "espnow", frame.rssi, 0.0f);
             }
         } else {
             if (type == core::SwarmMsgType::ConductorBeacon ||
-                type == core::SwarmMsgType::StateUpdate) {
+                type == core::SwarmMsgType::StateUpdate ||
+                type == core::SwarmMsgType::QuestionAsk ||
+                type == core::SwarmMsgType::QuestionClear) {
                 gWifiPolicy.onEspNowActivity(nowMs);
             }
-            const uint32_t prevTick = gState.swarmTick();
-            if (gState.handleIncomingPacket(pkt, frame.rssi, nowMs)) {
-                if (gState.swarmTick() != prevTick || type == core::SwarmMsgType::ConductorBeacon) {
-                    gLastTickSyncMs = nowMs;
+            if (type == core::SwarmMsgType::QuestionAsk) {
+                if (core::isBroadcastMac(pkt.targetMac) || core::macEquals(pkt.targetMac, gState.selfMac())) {
+                    gQuestion.ask(pkt.swarmTick, pkt.label, pkt.subtext, pkt.uptimeMs, nowMs);
+                    gQuestionFromWifi = false;
+                    gLastWifiQid = pkt.swarmTick;
+                    changed = true;
                 }
-                trackMoodChange(nowMs);
+            } else if (type == core::SwarmMsgType::QuestionClear) {
+                gQuestion.clear(pkt.swarmTick);
+                if (pkt.swarmTick == 0u || pkt.swarmTick == gLastWifiQid) gQuestionFromWifi = false;
                 changed = true;
+            } else {
+                const uint32_t prevTick = gState.swarmTick();
+                if (gState.handleIncomingPacket(pkt, frame.rssi, nowMs)) {
+                    if (gState.swarmTick() != prevTick || type == core::SwarmMsgType::ConductorBeacon) {
+                        gLastTickSyncMs = nowMs;
+                    }
+                    trackMoodChange(nowMs);
+                    changed = true;
+                }
             }
         }
     }
@@ -241,6 +294,17 @@ bool applyRemoteSync(const core::RemoteBoardSyncData& sync, uint32_t nowMs) {
         const char* title = sync.microMsgTitle[0] ? sync.microMsgTitle : "MSG";
         gState.triggerMicroMessage(title, sync.microMsgText,
                                    static_cast<uint32_t>(sec) * 1000u, nowMs);
+    }
+    if (sync.qid == 0u) {
+        if (gQuestionFromWifi && gQuestion.isActive(nowMs)) {
+            gQuestion.clear(0u);
+            gQuestionFromWifi = false;
+        }
+    } else if (sync.qid != gLastWifiQid) {
+        gLastWifiQid = sync.qid;
+        gQuestion.ask(sync.qid, sync.qPrompt, sync.qOptions,
+                      sync.qMs > 0u ? sync.qMs : core::QUESTION_DEFAULT_TIMEOUT_MS, nowMs);
+        gQuestionFromWifi = true;
     }
     return true;
 }
@@ -273,7 +337,7 @@ void setup() {
     gLastTickSyncMs = nowMs;
     gLastRenderMs = nowMs;
     gMoodChangedMs = nowMs;
-    gFace.render(gState, nowMs, 0);
+    gFace.render(gState, gQuestion, nowMs, 0);
 }
 
 void loop() {
@@ -282,6 +346,10 @@ void loop() {
 
     pollUsbSerial(nowMs);
     if (pollEspNowRx(nowMs)) needsRender = true;
+    if (gQuestion.checkExpiry(nowMs)) {
+        gQuestionFromWifi = false;
+        needsRender = true;
+    }
 
     if (gState.checkConductorTimeout(nowMs)) {
         Serial.println("# Demoted to satellite (USB timeout)");
@@ -309,24 +377,46 @@ void loop() {
 
     const core::ButtonEvent ev = gButton.update(board::isBootButtonHigh(), nowMs);
     if (ev != core::ButtonEvent::None) {
-        const auto outcome = gState.handleLocalButton(ev, nowMs);
-        trackMoodChange(nowMs);
-        if (outcome.gesture != core::SwarmGesture::None) {
-            if (gState.isConductor()) {
-                emitButtonJson(gState.selfMac(), outcome.gesture,
-                               gState.isShowingLabel(), gState.isSleeping(), outcome.acked);
-                emitSelfBoardSeen(nowMs);
-                gLastSelfSeenMs = nowMs;
-            } else if (useWifi && gWifi.isConnected()) {
-                char json[192];
-                core::formatButtonEventJson(json, sizeof(json), gState.selfMac(), outcome.gesture,
-                                            gState.isShowingLabel(), gState.isSleeping(), outcome.acked);
-                gWifi.postEvent(json);
-            } else {
-                gTransport.broadcastPacket(gState.buildButtonPacket(outcome.gesture, outcome.acked, nowMs));
+        if (gQuestion.isActive(nowMs)) {
+            const auto res = gQuestion.onButton(ev, nowMs);
+            if (res.fired) {
+                gQuestionFromWifi = false;
+                if (gState.isConductor()) {
+                    emitQuestionAnswerJson(gState.selfMac(), res.qid,
+                                           res.cancelled ? -1 : static_cast<int>(res.answerIndex),
+                                           res.optionText, res.cancelled, "usb", 0, 0.0f);
+                } else if (useWifi && gWifi.isConnected()) {
+                    char json[256];
+                    core::formatQuestionAnswerJson(json, sizeof(json), gState.selfMac(), res.qid,
+                                                   res.cancelled ? -1 : static_cast<int>(res.answerIndex),
+                                                   res.optionText, res.cancelled, "wifi", gWifi.rssi(), 0.0f);
+                    gWifi.postEvent(json);
+                } else {
+                    broadcastStateReliably(core::buildQuestionAnswerPacket(
+                        gState.selfMac(), res.qid, res.answerIndex, res.optionText));
+                }
             }
+            needsRender = true;
+        } else {
+            const auto outcome = gState.handleLocalButton(ev, nowMs);
+            trackMoodChange(nowMs);
+            if (outcome.gesture != core::SwarmGesture::None) {
+                if (gState.isConductor()) {
+                    emitButtonJson(gState.selfMac(), outcome.gesture,
+                                   gState.isShowingLabel(), gState.isSleeping(), outcome.acked);
+                    emitSelfBoardSeen(nowMs);
+                    gLastSelfSeenMs = nowMs;
+                } else if (useWifi && gWifi.isConnected()) {
+                    char json[192];
+                    core::formatButtonEventJson(json, sizeof(json), gState.selfMac(), outcome.gesture,
+                                                gState.isShowingLabel(), gState.isSleeping(), outcome.acked);
+                    gWifi.postEvent(json);
+                } else {
+                    gTransport.broadcastPacket(gState.buildButtonPacket(outcome.gesture, outcome.acked, nowMs));
+                }
+            }
+            needsRender = true;
         }
-        needsRender = true;
     }
 
     if (gState.isConductor()) {
@@ -340,7 +430,12 @@ void loop() {
         gTransport.broadcastPacket(gState.buildHelloPacket(nowMs));
     }
 
-    if (gState.isMicroMessageActive(nowMs) && (nowMs - gState.microMsgStartMs()) < 900u) {
+    if (gQuestion.isActive(nowMs)) {
+        board::setLed((nowMs % 900u) < 150u);
+    } else if (gQuestion.isToastActive(nowMs) && !gQuestion.wasLastToastCancelled()) {
+        const uint32_t dt = nowMs - gQuestion.toastStartMs();
+        board::setLed((dt < 120u) || (dt >= 220u && dt < 340u));
+    } else if (gState.isMicroMessageActive(nowMs) && (nowMs - gState.microMsgStartMs()) < 900u) {
         board::setLed(((nowMs - gState.microMsgStartMs()) % 300u) < 120u);
     } else {
         board::updateMoodLed(gState.mood(), nowMs, gMoodChangedMs);
@@ -350,7 +445,7 @@ void loop() {
         gLastRenderMs = nowMs;
         const uint32_t effectiveTick = gState.swarmTick() + (gState.isConductor() ? gLocalTickDelta : 0u);
         const uint32_t syncAnimMs = effectiveTick * 1000u + (nowMs - gLastTickSyncMs);
-        gFace.render(gState, nowMs, syncAnimMs);
+        gFace.render(gState, gQuestion, nowMs, syncAnimMs);
     }
 
     delay(5);

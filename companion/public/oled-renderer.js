@@ -105,9 +105,52 @@ function drawMicroMessageView(ctx, msg, fallbackMood) {
   }
 }
 
-export function renderOledFace(ctx, board, nowMs) {
+function questionTargetsBoard(q, board, nowMs) {
+  if (!q || q.status !== "pending" || q.expiresAtMs <= nowMs || q.superOnly) return false;
+  const targets = Array.isArray(q.targetMacs) ? q.targetMacs : [];
+  return targets.includes("*") || targets.includes(board.mac);
+}
+
+function drawQuestionView(ctx, q, nowMs) {
+  const fg = MOOD_COLORS.needs_input;
+  ctx.fillStyle = BG;
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = fg;
+  ctx.fillRect(0, 0, W, 11);
+
+  ctx.fillStyle = BG;
+  ctx.font = "bold 8px ui-monospace, Menlo, monospace";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  ctx.fillText(`? ${(q.wirePrompt || q.prompt || "").slice(0, 10)}`, 2, 2);
+
+  const opts = (q.wireOptions || "Yes|No").split("|").filter(Boolean).slice(0, 4);
+  const activeIdx = Math.floor(nowMs / 1200) % Math.max(1, opts.length);
+  const label = opts[activeIdx] || "Yes";
+  ctx.fillStyle = fg;
+  ctx.fillRect(3, 15, W - 6, 12);
+  ctx.fillStyle = BG;
+  ctx.font = "bold 8px ui-monospace, Menlo, monospace";
+  ctx.textAlign = "center";
+  ctx.fillText(`> ${label.slice(0, 9)}`, W / 2, 17);
+
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = "7px ui-monospace, Menlo, monospace";
+  ctx.textAlign = "left";
+  ctx.fillText(`${activeIdx + 1}/${opts.length} H:OK`, 3, 30);
+  const remSec = Math.max(1, Math.ceil((q.expiresAtMs - nowMs) / 1000));
+  ctx.textAlign = "right";
+  ctx.fillText(`${remSec}s`, W - 3, 30);
+}
+
+export function renderOledFace(ctx, board, nowMs, activeQuestion = null) {
   if (board.identifyUntilMs && board.identifyUntilMs > nowMs) {
     drawIdentifyScreen(ctx, board, nowMs);
+    return;
+  }
+
+  if (questionTargetsBoard(activeQuestion, board, nowMs)) {
+    drawQuestionView(ctx, activeQuestion, nowMs);
     return;
   }
 

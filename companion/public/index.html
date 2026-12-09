@@ -55,23 +55,44 @@
         </div>
       </div>
 
-      <section class="msg-bar-panel" aria-label="Send Micro-Message">
+      <section class="msg-bar-panel" aria-label="Send Micro-Message or Ask Hardware Question">
         <form id="msg-form" class="msg-bar" autocomplete="off">
-          <span class="group-label">Micro-Message</span>
+          <div class="cmd-mode-toggle" role="group" aria-label="Command Deck Mode">
+            <button id="cmd-mode-note" type="button" class="cmd-mode-btn" data-mode="note" aria-pressed="true">Note</button>
+            <button id="cmd-mode-ask" type="button" class="cmd-mode-btn" data-mode="ask" aria-pressed="false">Ask</button>
+          </div>
           <select id="msg-target" class="meta-input msg-target" aria-label="Message Target">
             <option value="all">All Boards</option>
             <option value="super">Super-Nodes Only</option>
           </select>
-          <input id="msg-title" class="meta-input msg-title" maxlength="15" placeholder="Title (MSG)" aria-label="Message Title" />
-          <input id="msg-text" class="meta-input msg-text" maxlength="60" placeholder="Beam a short alert to your OLEDs…" aria-label="Message Text" />
-          <select id="msg-duration" class="meta-input msg-dur" aria-label="Message Duration">
+          <input id="msg-title" class="meta-input msg-title" data-mode-group="note" maxlength="15" placeholder="Title (MSG)" aria-label="Message Title" />
+          <input id="msg-text" class="meta-input msg-text" data-mode-group="note" maxlength="60" placeholder="Beam a short alert to your OLEDs…" aria-label="Message Text" />
+          <select id="msg-duration" class="meta-input msg-dur" data-mode-group="note" aria-label="Message Duration">
             <option value="5000">5s</option>
             <option value="8000" selected>8s</option>
             <option value="15000">15s</option>
           </select>
-          <button id="msg-send-btn" type="submit" class="btn btn-primary btn-sm">Send Message</button>
+          <button id="msg-send-btn" type="submit" class="btn btn-primary btn-sm" data-mode-group="note">Send Message</button>
+          <input id="ask-prompt" class="meta-input ask-prompt" data-mode-group="ask" maxlength="80" placeholder="Ask boards (e.g. Deploy v2.4?)" aria-label="Question Prompt" hidden />
+          <input id="ask-options" class="meta-input ask-options" data-mode-group="ask" maxlength="64" value="Yes, No" placeholder="Yes, No (2-4 comma options)" aria-label="Question Options" hidden />
+          <select id="ask-timeout" class="meta-input msg-dur" data-mode-group="ask" aria-label="Question Timeout" hidden>
+            <option value="30000">30s</option>
+            <option value="60000" selected>60s</option>
+            <option value="120000">120s</option>
+          </select>
+          <button id="ask-send-btn" type="submit" class="btn btn-primary btn-sm" data-mode-group="ask" hidden>Ask Boards</button>
           <span id="msg-status" class="mono-meta msg-status" role="status" aria-live="polite"></span>
         </form>
+      </section>
+
+      <section id="question-banner" class="question-banner" aria-label="Active Hardware Question" aria-live="polite" hidden>
+        <div class="question-banner-meta">
+          <span class="qa-pill">?</span>
+          <strong id="question-banner-prompt" class="question-banner-prompt"></strong>
+          <span id="question-banner-target" class="role-badge"></span>
+          <span id="question-banner-countdown" class="mono-meta question-countdown"></span>
+        </div>
+        <div id="question-banner-actions" class="question-banner-actions" role="group" aria-label="Answer Options"></div>
       </section>
     </header>
 

@@ -9,11 +9,13 @@ import {
   type DaemonCommand,
   type LoraEventRecord,
 } from "./protocol.js";
+import type { QuestionManager } from "./questionManager.js";
 import { buildRemoteBoardPayload, parseRemoteBoardQuery } from "./remoteBoardSync.js";
 import type { SwarmStore } from "./store.js";
 
 export interface RemoteRouteContext {
   store: SwarmStore;
+  questions?: QuestionManager;
   authToken?: string;
   sendCommand(cmd: DaemonCommand): void;
   onRemotePing?: (ev: LoraEventRecord) => void;
@@ -134,7 +136,8 @@ export async function handleRemoteRoute(
       uptime: q.uptime,
       transport: "wifi",
     });
-    sendJson(req, res, 200, buildRemoteBoardPayload(board, ctx.nextTick(), ctx.store.nowMs()));
+    const activeQ = ctx.questions?.getActiveQuestionForBoard(board.mac);
+    sendJson(req, res, 200, buildRemoteBoardPayload(board, ctx.nextTick(), ctx.store.nowMs(), activeQ));
     return true;
   }
 
@@ -199,7 +202,14 @@ export async function handleRemoteRoute(
       commands = ctx.drainWifiCommands?.() ?? [];
     }
 
-    sendJson(req, res, 200, { tick: ctx.nextTick(), sessions, promoteConductor, commands });
+    const activeQuestion = ctx.questions?.getActiveQuestion() ?? null;
+    sendJson(req, res, 200, {
+      tick: ctx.nextTick(),
+      sessions,
+      promoteConductor,
+      commands,
+      activeQuestion,
+    });
     return true;
   }
 
@@ -222,6 +232,23 @@ export async function handleRemoteRoute(
       }
       if (parsed.action === "ping") ctx.onRemotePing?.(actionRes.event);
       sendJson(req, res, 200, { ok: true, event: actionRes.event });
+      return true;
+    }
+
+    if (parsed.type === "question_answer") {
+      const resolved = ctx.questions?.resolveQuestion(
+        parsed.qid,
+        {
+          index: parsed.index,
+          cancelled: parsed.cancelled,
+          mac: parsed.mac,
+          via: parsed.via,
+          optionText: parsed.option,
+        },
+        ctx.store,
+        ctx.sendCommand,
+      );
+      sendJson(req, res, 200, { ok: true, type: parsed.type, resolved: Boolean(resolved), question: resolved ?? null });
       return true;
     }
 

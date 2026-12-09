@@ -19,7 +19,10 @@ enum class LoraMsgType : uint8_t {
     RemoteAction = 3,
     SuperHeartbeat = 4,
     SuperIdentify = 5,
-    MicroMessage = 6
+    MicroMessage = 6,
+    QuestionAsk = 7,
+    QuestionClear = 8,
+    QuestionAnswer = 9
 };
 
 enum class RemoteAction : uint8_t {
@@ -93,6 +96,17 @@ LoraSwarmPacket buildMicroMessageLoraPacket(const uint8_t srcMac[6],
                                             const char* title, const char* text,
                                             SwarmMood mood, uint8_t durationSec,
                                             uint16_t seq);
+LoraSwarmPacket buildQuestionAskLoraPacket(const uint8_t srcMac[6],
+                                           const uint8_t* targetMacOrNull,
+                                           uint32_t qid, const char* prompt,
+                                           const char* pipeOptions,
+                                           uint8_t optionCount,
+                                           uint32_t timeoutMs, uint16_t seq);
+LoraSwarmPacket buildQuestionClearLoraPacket(const uint8_t srcMac[6],
+                                             uint32_t qid, uint16_t seq);
+LoraSwarmPacket buildQuestionAnswerLoraPacket(const uint8_t srcMac[6],
+                                              uint32_t qid, uint8_t answerIndex,
+                                              const char* optionText, uint16_t seq);
 
 const char* actionToString(RemoteAction action);
 bool parseActionString(const char* str, RemoteAction& outAction);
