@@ -168,7 +168,7 @@ void executeCommandLine(const char* line, uint32_t nowMs, bool fromUsb) {
             gQuestion.ask(cmd.qid, cmd.label, cmd.subtext, cmd.durationMs, nowMs);
         }
         if (!cmd.superOnly && (!isSelf || isBcast) && gNode.isConductor()) {
-            gEspNow.broadcastReliably(core::buildQuestionAskPacket(
+            gEspNow.broadcastQuestionReliably(core::buildQuestionAskPacket(
                 gNode.selfMac(), cmd.mac, cmd.qid, cmd.label, cmd.subtext, optCount, cmd.durationMs));
         }
         if (!isSelf || isBcast) {
@@ -179,7 +179,7 @@ void executeCommandLine(const char* line, uint32_t nowMs, bool fromUsb) {
     } else if (cmd.type == core::DaemonCmdType::QuestionClear) {
         gQuestion.clear(cmd.qid);
         if (gNode.isConductor()) {
-            gEspNow.broadcastReliably(core::buildQuestionClearPacket(gNode.selfMac(), cmd.qid));
+            gEspNow.broadcastQuestionReliably(core::buildQuestionClearPacket(gNode.selfMac(), cmd.qid));
         }
         gLoraTx.enqueuePrebuilt(core::buildQuestionClearLoraPacket(gNode.selfMac(), cmd.qid, gLoraTx.nextSeq()));
     }

@@ -221,13 +221,19 @@ Now your AI agents (or scripts — or *you* from the dashboard!) don't just *sho
   ```
 - **From AI Agents via MCP:** Claude Code, Antigravity, or Codex can call **`swarm_ask_question`** (defaults to `waitForAnswer: true`, so the agent pauses until you click & hold your answer on a desk OLED or pocket LoRa deck and then acts directly on your reply!), check history via **`swarm_get_question_status`**, or read the live **`swarm://questions`** resource.
 
+### Dynamic Swarm Roster (Add / Remove Faces & Super-Nodes)
+Growing your squad to 6, 8, or more boards — or pulling one off your desk for a hardware experiment — takes one click and zero restarts:
+- **Auto-Enroll on Flash:** Flashing any new ESP32-C3 Swarm Face or Heltec V4.3 `SUPER-SAT` via **Add & Flash Swarm Face (USB)** automatically captures its MAC, enrolls it into the live swarm, syncs it to your Super-Nodes, and replays any active `Ask All` question the moment it boots.
+- **One-Click Remove & Restore:** Click **`×`** on any Swarm Face card (or **Remove** on any `SUPER-SAT`; your active `SUPER-CND` is safely protected from accidental removal). Any bound agent session cleanly shifts to Virtual Overflow instead of disappearing, and removed MACs stay excluded across reboots in `~/.config/swarm-faces/roster.json` (`0600`). If a removed board is still powered nearby, the HUD's **Removed Nodes** tray lights up a teal **`NEARBY`** badge with a one-click **Add to Swarm** button — or type any MAC into the inline **Add by MAC** bar right inside the USB Flasher bay.
+- **REST API & MCP:** Manage the roster programmatically via loopback-only `GET /api/swarm/roster`, `POST /api/swarm/nodes`, and `DELETE /api/swarm/nodes/:mac` (accepts a MAC or `#slot`), or ask an AI agent to call **`swarm_list_roster`**, **`swarm_add_node`**, **`swarm_remove_node`**, or read **`swarm://roster`**.
+
 ---
 
 ## 5. 32Swarm MCP Server & Built-In MCP Client
 
 32Swarm speaks the latest **Model Context Protocol (MCP)** in **both directions**:
-1. **32Swarm MCP Server** — Let Claude Code, OpenAI Codex, or Antigravity inspect your live boards, run full system diagnostics (`swarm_diagnose_system`), scan 2.4 GHz Wi-Fi, identify hardware, beam micro-messages, or ask interactive Yes/No & multiple-choice questions (`swarm_ask_question`) straight on your physical OLEDs!
-   - **Streamable HTTP (recommended, localhost-only):** `http://127.0.0.1:4242/mcp` (**13 tools, 7 resources, 3 setup/troubleshooting prompts** — strictly protected against DNS rebinding and external proxy headers).
+1. **32Swarm MCP Server** — Let Claude Code, OpenAI Codex, or Antigravity inspect your live boards, run full system diagnostics (`swarm_diagnose_system`), scan 2.4 GHz Wi-Fi, manage your Swarm Roster (`swarm_list_roster` / `swarm_add_node` / `swarm_remove_node`), identify hardware, beam micro-messages, or ask interactive Yes/No & multiple-choice questions (`swarm_ask_question`) straight on your physical OLEDs!
+   - **Streamable HTTP (recommended, localhost-only):** `http://127.0.0.1:4242/mcp` (**16 tools, 8 resources, 3 setup/troubleshooting prompts** — strictly protected against DNS rebinding and external proxy headers).
    - **Stdio fallback:** `npm --prefix /path/to/32Swarm/companion run mcp:stdio` (proxies cleanly to the running daemon on `:4242` so it never fights over USB Serial!).
 
 **Quick Client Snippets:**

@@ -25,9 +25,11 @@ import { handleNetworkRoute } from "./networkRoutes.js";
 import { QuestionManager } from "./questionManager.js";
 import { handleQuestionRoute } from "./questionRoutes.js";
 import { handleRemoteRoute } from "./remoteRoutes.js";
+import { handlePostFlashAutoEnroll, handleRosterRoute } from "./rosterRoutes.js";
 import type { Transport, TransportStatus } from "./serialBridge.js";
 import { SwarmStore } from "./store.js";
 import { SuperBoardSyncTracker } from "./superBoardSync.js";
+import { SwarmRosterService } from "./swarmRoster.js";
 import { WifiCommandQueue } from "./wifiCommandQueue.js";
 
 export interface CompanionServerOptions {
@@ -40,6 +42,7 @@ export interface CompanionServerOptions {
   authToken?: string;
   configPath?: string;
   mcpClientsPath?: string;
+  rosterPath?: string;
   repoRoot?: string;
   logDir?: string;
   networkAdmin?: NetworkAdminService;
@@ -74,9 +77,11 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
     });
   const mcpClients = new McpClientManager(options.mcpClientsPath);
   const boardFlasher = options.boardFlasher ?? new BoardFlasherService({ projectRoot: repoRoot });
+  const roster = new SwarmRosterService(options.rosterPath ? { configPath: options.rosterPath } : {});
   const questions = new QuestionManager();
   const superSync = new SuperBoardSyncTracker();
   const wifiCommandQueue = new WifiCommandQueue();
+  const postFlashTimers = new Set<ReturnType<typeof setTimeout>>();
   let boundPort = requestedPort;
   let remoteTick = 0;
   let resyncTimer: ReturnType<typeof setTimeout> | null = null;
@@ -117,6 +122,7 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
     boards: store.getBoards(),
     virtualSessions: store.getVirtualSessions(),
     superNodes: store.getSuperNodes(),
+    removedNodes: roster.getRemovedNodes(),
     preferredConductorMac: networkAdmin.getPreferredConductorMac(),
     activeQuestion: questions.getActiveQuestion(),
     questions: questions.listQuestions(),
@@ -156,12 +162,12 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
   );
 
   const unsubTransport = transport.onMessage((msg) => {
-    if (msg.type === "wifi_ap") {
-      networkAdmin.recordWifiAp(msg);
-      return;
-    }
-    if (msg.type === "wifi_scan_done") {
-      networkAdmin.finishWifiScan();
+    if (msg.type === "wifi_ap") { networkAdmin.recordWifiAp(msg); return; }
+    if (msg.type === "wifi_scan_done") { networkAdmin.finishWifiScan(); return; }
+    if ("mac" in msg && roster.isRemoved(msg.mac)) {
+      const kind = msg.type === "super_seen" || msg.type === "remote_action" ? "super" : "face";
+      const rssi = "rssi" in msg && typeof msg.rssi === "number" ? msg.rssi : undefined;
+      roster.noteRemovedBeacon(msg.mac, kind, rssi);
       return;
     }
     if (msg.type === "super_seen" && msg.role === "super_conductor") {
@@ -191,6 +197,7 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
     broadcastSnapshot();
   });
   const unsubQuestions = questions.subscribe(() => broadcastSnapshot());
+  const unsubRoster = roster.subscribe(() => broadcastSnapshot());
   const unsubStore = store.subscribe((ev) => {
     if (ev.kind === "event" && ev.activityEvent) {
       logger?.(formatActivityLog(ev.activityEvent));
@@ -226,32 +233,19 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
         return;
       }
 
-      if (
-        await handleMcpRoute(method, pathname, req, res, {
-          store,
-          demo,
-          transport: commandTransport,
-          networkAdmin,
-          questions,
-          repoRoot,
-          port: boundPort,
-          allowLan,
-          ...(options.logDir ? { logDir: options.logDir } : {}),
-          logger,
-        })
-      ) {
-        return;
-      }
-
+      const rosterCtx = { store, roster, questions, superSync, dispatch: dispatchCommand, nextTick: () => ++remoteTick, logger };
+      if (await handleMcpRoute(method, pathname, req, res, { store, demo, transport: commandTransport, networkAdmin, questions, roster, superSync, nextTick: () => ++remoteTick, repoRoot, port: boundPort, allowLan, ...(options.logDir ? { logDir: options.logDir } : {}), logger })) return;
       if (await handleQuestionRoute(method, pathname, req, res, { store, questions, dispatch: dispatchCommand })) return;
+      if (await handleRosterRoute(method, pathname, req, res, rosterCtx)) return;
       if (await handleMcpClientRoute(method, pathname, req, res, { mcpClients, store, transport: commandTransport, logger })) return;
-      if (await handleFlashRoute(method, pathname, req, res, { flasher: boardFlasher, networkAdmin, transport: commandTransport, store, logger })) return;
+      if (await handleFlashRoute(method, pathname, req, res, { flasher: boardFlasher, networkAdmin, transport: commandTransport, store, onFlashSucceeded: (info) => handlePostFlashAutoEnroll(rosterCtx, info, postFlashTimers), logger })) return;
       if (await handleNetworkRoute(method, pathname, req, res, { networkAdmin, transport: commandTransport, store, port: boundPort, allowLan, logger })) return;
 
       if (
         await handleRemoteRoute(method, pathname, req, res, {
           store,
           questions,
+          roster,
           authToken: networkAdmin.getActiveAuthToken() || undefined,
           sendCommand: dispatchCommand,
           onRemotePing: options.onRemotePing,
@@ -460,10 +454,13 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
         clearTimeout(resyncTimer);
         resyncTimer = null;
       }
+      for (const t of postFlashTimers) clearTimeout(t);
+      postFlashTimers.clear();
       wifiCommandQueue.clear();
       unsubTransport();
       unsubStatus?.();
       unsubQuestions();
+      unsubRoster();
       unsubStore();
       questions.dispose();
       for (const ws of clients) ws.terminate();

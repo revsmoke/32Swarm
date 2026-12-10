@@ -163,12 +163,58 @@ server.registerTool(
     asToolRes(await daemonFetch(args.id !== undefined ? `/api/questions/${args.id}` : "/api/questions")),
 );
 
+server.registerTool(
+  "swarm_list_roster",
+  {
+    title: "List Dynamic Swarm Roster",
+    description: "Returns active Swarm Faces, Super-Nodes, and removed/excluded nodes.",
+    inputSchema: {},
+    outputSchema: AnyObj,
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  async () => asToolRes(await daemonFetch("/api/swarm/roster")),
+);
+
+server.registerTool(
+  "swarm_add_node",
+  {
+    title: "Add Node to 32Swarm",
+    description: "Adds or re-enrolls an ESP32-C3 Swarm Face or Heltec SUPER-SAT by MAC address.",
+    inputSchema: {
+      mac: z.string().min(11).max(24),
+      kind: z.enum(["face", "super"]).optional(),
+      slot: z.number().int().min(1).max(32).optional(),
+      label: z.string().max(15).optional(),
+    },
+    outputSchema: AnyObj,
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  async (args) => asToolRes(await daemonFetch("/api/swarm/nodes", "POST", args)),
+);
+
+server.registerTool(
+  "swarm_remove_node",
+  {
+    title: "Remove Node from 32Swarm",
+    description: "Removes a Swarm Face or SUPER-SAT by MAC address or slot (e.g. '#6').",
+    inputSchema: { target: z.string().min(1).max(32) },
+    outputSchema: AnyObj,
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  async (args) =>
+    asToolRes(await daemonFetch(`/api/swarm/nodes/${encodeURIComponent(args.target)}`, "DELETE")),
+);
+
 server.registerResource("status", "swarm://status", { title: "Live 32Swarm Status", mimeType: "application/json" }, async (uri) => ({
   contents: [{ uri: uri.href, mimeType: "application/json", text: JSON.stringify(await daemonFetch("/api/boards"), null, 2) }],
 }));
 
 server.registerResource("questions", "swarm://questions", { title: "Interactive Hardware Questions", mimeType: "application/json" }, async (uri) => ({
   contents: [{ uri: uri.href, mimeType: "application/json", text: JSON.stringify(await daemonFetch("/api/questions"), null, 2) }],
+}));
+
+server.registerResource("roster", "swarm://roster", { title: "Dynamic Swarm Roster", mimeType: "application/json" }, async (uri) => ({
+  contents: [{ uri: uri.href, mimeType: "application/json", text: JSON.stringify(await daemonFetch("/api/swarm/roster"), null, 2) }],
 }));
 
 const transport = new StdioServerTransport();

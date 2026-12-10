@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { FLASH_TARGETS, type BoardFlasherService } from "./boardFlasher.js";
+import { FLASH_TARGETS, type BoardFlasherService, type FlashTargetEnv } from "./boardFlasher.js";
 import { readJsonBody, sendJson } from "./httpUtils.js";
 import type { NetworkAdminService } from "./networkAdmin.js";
 import { enrichUsbBoards, isLoopbackAdminRequest } from "./networkRoutes.js";
@@ -11,6 +11,7 @@ export interface FlashRouteContext {
   networkAdmin: NetworkAdminService;
   transport: Transport;
   store: SwarmStore;
+  onFlashSucceeded?: (info: { mac: string; env: FlashTargetEnv; port: string }) => void;
   logger?: (line: string) => void;
 }
 
@@ -86,6 +87,9 @@ export async function handleFlashRoute(
               ? `Flashed ${doneJob.env}`
               : doneJob.error.slice(0, 19) || "Flash failed",
         });
+        if (doneJob.status === "succeeded" && doneJob.env) {
+          ctx.onFlashSucceeded?.({ mac: doneJob.mac, env: doneJob.env, port: doneJob.port });
+        }
       },
     });
 

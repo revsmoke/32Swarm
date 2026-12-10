@@ -59,6 +59,9 @@ uint8_t QuestionState::parsePipeOptions(const char* pipeOptions,
 bool QuestionState::ask(uint32_t qid, const char* prompt, const char* pipeOptions,
                         uint32_t timeoutMs, uint32_t nowMs) {
     if (qid == 0u) return false;
+    if ((isActive(nowMs) && qid_ == qid) || qid == lastResolvedQid_) {
+        return false;
+    }
     qid_ = qid;
     copyCString((prompt && prompt[0] != '\0') ? prompt : "Confirm?", prompt_, sizeof(prompt_));
     optionCount_ = parsePipeOptions(pipeOptions, options_);
@@ -71,6 +74,9 @@ bool QuestionState::ask(uint32_t qid, const char* prompt, const char* pipeOption
 }
 
 void QuestionState::clear(uint32_t qid) {
+    if (qid != 0u) {
+        lastResolvedQid_ = qid;
+    }
     if (qid == 0u || qid == qid_) {
         active_ = false;
     }
@@ -91,6 +97,7 @@ QuestionResult QuestionState::onButton(ButtonEvent ev, uint32_t nowMs) {
 
     if (ev == ButtonEvent::LongPress) {
         active_ = false;
+        lastResolvedQid_ = qid_;
         res.fired = true;
         res.cancelled = false;
         res.qid = qid_;
@@ -107,6 +114,7 @@ QuestionResult QuestionState::onButton(ButtonEvent ev, uint32_t nowMs) {
 
     if (ev == ButtonEvent::DoubleClick) {
         active_ = false;
+        lastResolvedQid_ = qid_;
         res.fired = true;
         res.cancelled = true;
         res.qid = qid_;

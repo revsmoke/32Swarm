@@ -167,6 +167,7 @@ export function syncSuperNodeCards({
   superNodesMap,
   onIdentify,
   onSetPrimary,
+  onRemove,
 }) {
   superCountEl.textContent = String(superNodes.length);
 
@@ -194,7 +195,7 @@ export function syncSuperNodeCards({
   for (const node of superNodes) {
     let entry = superNodesMap.get(node.mac);
     if (!entry) {
-      entry = createSuperCard(node, onIdentify, onSetPrimary);
+      entry = createSuperCard(node, onIdentify, onSetPrimary, onRemove);
       superNodesMap.set(node.mac, entry);
       superStripEl.appendChild(entry.el);
     }
@@ -214,6 +215,8 @@ export function syncSuperNodeCards({
 
     entry.primaryBtn.disabled = isPrimary;
     entry.primaryBtn.textContent = isPrimary ? "Primary ✓" : "Set Primary";
+    entry.removeBtn.hidden = isCnd;
+    entry.removeBtn.disabled = isCnd;
 
     const battText = node.battPct >= 255 ? "USB" : `${node.battPct}%`;
     entry.rssiVal.textContent = `${node.rssi} dBm`;
@@ -223,7 +226,7 @@ export function syncSuperNodeCards({
   }
 }
 
-function createSuperCard(node, onIdentify, onSetPrimary) {
+function createSuperCard(node, onIdentify, onSetPrimary, onRemove) {
   const card = document.createElement("article");
   card.className = "super-card";
   card.dataset.mac = node.mac;
@@ -305,24 +308,17 @@ function createSuperCard(node, onIdentify, onSetPrimary) {
   primaryBtn.dataset.action = "set-primary-super";
   primaryBtn.textContent = "Set Primary";
   primaryBtn.addEventListener("click", () => onSetPrimary?.(node.mac));
-  actions.append(identifyBtn, primaryBtn);
+
+  const removeBtn = document.createElement("button");
+  removeBtn.type = "button";
+  removeBtn.className = "btn btn-ghost";
+  removeBtn.dataset.action = "remove-super";
+  removeBtn.textContent = "Remove";
+  removeBtn.addEventListener("click", () => onRemove?.(node.mac));
+  actions.append(identifyBtn, primaryBtn, removeBtn);
 
   card.append(head, bezel, metrics, actions);
-  return {
-    el: card,
-    badge,
-    primaryBadge,
-    failoverBadge,
-    primaryBtn,
-    macSpan,
-    dot,
-    canvas,
-    led,
-    rssiVal,
-    snrVal,
-    battVal,
-    sesVal,
-  };
+  return { el: card, badge, primaryBadge, failoverBadge, primaryBtn, removeBtn, macSpan, dot, canvas, led, rssiVal, snrVal, battVal, sesVal };
 }
 
 export function syncVirtualAgentCards({

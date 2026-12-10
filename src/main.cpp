@@ -94,6 +94,14 @@ void broadcastStateReliably(const core::SwarmPacket& pkt) {
     gTransport.broadcastPacket(pkt);
 }
 
+void broadcastQuestionReliably(const core::SwarmPacket& pkt) {
+    gTransport.broadcastPacket(pkt);
+    delay(35);
+    gTransport.broadcastPacket(pkt);
+    delay(60);
+    gTransport.broadcastPacket(pkt);
+}
+
 void handleDaemonLine(const char* line, uint32_t nowMs) {
     core::SuperDaemonCommand scmd;
     if (core::parseSuperDaemonCommand(line, scmd)) {
@@ -191,14 +199,14 @@ void handleDaemonLine(const char* line, uint32_t nowMs) {
                 gLastWifiQid = cmd.qid;
             }
             if (!isSelf || isBcast) {
-                broadcastStateReliably(core::buildQuestionAskPacket(
+                broadcastQuestionReliably(core::buildQuestionAskPacket(
                     gState.selfMac(), cmd.mac, cmd.qid, cmd.label, cmd.subtext, optCount, cmd.durationMs));
             }
         }
     } else if (cmd.type == core::DaemonCmdType::QuestionClear) {
         gQuestion.clear(cmd.qid);
         if (cmd.qid == 0u || cmd.qid == gLastWifiQid) gQuestionFromWifi = false;
-        broadcastStateReliably(core::buildQuestionClearPacket(gState.selfMac(), cmd.qid));
+        broadcastQuestionReliably(core::buildQuestionClearPacket(gState.selfMac(), cmd.qid));
     }
 }
 
@@ -392,7 +400,7 @@ void loop() {
                                                    res.optionText, res.cancelled, "wifi", gWifi.rssi(), 0.0f);
                     gWifi.postEvent(json);
                 } else {
-                    broadcastStateReliably(core::buildQuestionAnswerPacket(
+                    broadcastQuestionReliably(core::buildQuestionAnswerPacket(
                         gState.selfMac(), res.qid, res.answerIndex, res.optionText));
                 }
             }

@@ -188,6 +188,32 @@ export class QuestionManager {
     return undefined;
   }
 
+  replayActiveToTarget(
+    mac: string,
+    isSuper: boolean,
+    dispatch: (cmd: DaemonCommand) => void,
+  ): boolean {
+    const active = this.getActiveQuestion();
+    if (!active) return false;
+    const norm = normalizeMac(mac);
+    if (!norm) return false;
+    const matches = isSuper
+      ? active.targetMacs.includes("*") || active.targetMacs.includes("super") || active.targetMacs.includes(norm)
+      : !active.superOnly && (active.targetMacs.includes("*") || active.targetMacs.includes(norm));
+    if (!matches) return false;
+    const remMs = Math.max(5000, Math.min(300000, Math.floor(active.expiresAtMs - this.now())));
+    dispatch({
+      type: "question_ask",
+      mac: norm,
+      qid: active.id,
+      prompt: active.wirePrompt,
+      options: active.wireOptions,
+      timeoutMs: remMs,
+      ...(isSuper ? { superOnly: true } : {}),
+    });
+    return true;
+  }
+
   getQuestion(id: number): QuestionRecord | undefined {
     const found = this.history.find((q) => q.id === id);
     return found ? this.clone(found) : undefined;

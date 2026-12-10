@@ -95,6 +95,16 @@ bool EspNowBridge::broadcastReliably(const core::SwarmPacket& pkt) {
     return first || second;
 }
 
+bool EspNowBridge::broadcastQuestionReliably(const core::SwarmPacket& pkt) {
+    if (!ready_) return false;
+    const bool first = broadcastPacket(pkt);
+    delay(35);
+    const bool second = broadcastPacket(pkt);
+    delay(60);
+    const bool third = broadcastPacket(pkt);
+    return first || second || third;
+}
+
 bool EspNowBridge::popPacket(S3EspNowRxFrame& outFrame) {
     bool popped = false;
     portENTER_CRITICAL(&gEspNowMux);

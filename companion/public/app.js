@@ -4,6 +4,7 @@ import { initNetworkPanel } from "./network-panel.js";
 import { initFlashPanel } from "./flash-panel.js";
 import { initMicroMessageBar } from "./message-bar.js";
 import { initQuestionBanner } from "./question-bar.js";
+import { initRosterPanel } from "./roster-panel.js";
 import { initMcpPanel } from "./mcp-panel.js";
 import {
   initSnippetPanel,
@@ -26,6 +27,7 @@ const state = {
   boards: [],
   virtualSessions: [],
   superNodes: [],
+  removedNodes: [],
   preferredConductorMac: "",
   activeQuestion: null,
   events: [],
@@ -148,6 +150,7 @@ function createBoardCard(board) {
         <span data-field="mac"></span>
         <span data-field="rssi"></span>
         <span class="online-dot" data-field="online" title="Board connection"></span>
+        <button type="button" class="btn-icon-remove" data-action="remove" title="Remove this Swarm Face from the swarm" aria-label="Remove Swarm Face">×</button>
       </div>
     </div>
 
@@ -203,6 +206,10 @@ function createBoardCard(board) {
   article.querySelector('[data-action="identify"]').addEventListener("click", () => {
     void apiPost(`/api/boards/${encodeURIComponent(mac)}/state`, { identify: true });
   });
+  const removeBtn = article.querySelector('[data-action="remove"]');
+  removeBtn.addEventListener("click", () => {
+    void apiRequest("DELETE", `/api/swarm/nodes/${encodeURIComponent(mac)}`);
+  });
 
   swapSelect.addEventListener("change", () => {
     const val = swapSelect.value;
@@ -215,22 +222,14 @@ function createBoardCard(board) {
   });
 
   return {
-    el: article,
-    canvas: article.querySelector("canvas"),
-    ctx: article.querySelector("canvas").getContext("2d"),
-    led: article.querySelector('[data-field="led"]'),
-    slot: article.querySelector('[data-field="slot"]'),
-    role: article.querySelector('[data-field="role"]'),
-    transport: article.querySelector('[data-field="transport"]'),
-    session: article.querySelector('[data-field="session"]'),
-    mac: article.querySelector('[data-field="mac"]'),
-    rssi: article.querySelector('[data-field="rssi"]'),
-    online: article.querySelector('[data-field="online"]'),
+    el: article, canvas: article.querySelector("canvas"), ctx: article.querySelector("canvas").getContext("2d"),
+    led: article.querySelector('[data-field="led"]'), slot: article.querySelector('[data-field="slot"]'),
+    role: article.querySelector('[data-field="role"]'), transport: article.querySelector('[data-field="transport"]'),
+    session: article.querySelector('[data-field="session"]'), mac: article.querySelector('[data-field="mac"]'),
+    rssi: article.querySelector('[data-field="rssi"]'), online: article.querySelector('[data-field="online"]'),
     moodTag: article.querySelector('[data-field="mood-tag"]'),
     moodButtons: Array.from(article.querySelectorAll(".mood-btn")),
-    labelInput,
-    subtextInput,
-    swapSelect,
+    labelInput, subtextInput, swapSelect, removeBtn,
   };
 }
 
@@ -311,6 +310,7 @@ function syncBoardCards() {
     node.mac.textContent = board.mac.slice(-5);
     node.rssi.textContent = board.role === "conductor" ? "USB" : `${board.rssi} dBm`;
     node.online.classList.toggle("online", board.online);
+    node.removeBtn.hidden = board.role === "conductor" && board.online;
     node.moodTag.textContent = board.mood.replace("_", " ");
 
     for (const btn of node.moodButtons) {
@@ -326,6 +326,7 @@ function applySnapshot(snap) {
   state.boards = Array.isArray(snap.boards) ? snap.boards : [];
   state.virtualSessions = Array.isArray(snap.virtualSessions) ? snap.virtualSessions : [];
   state.superNodes = Array.isArray(snap.superNodes) ? snap.superNodes : [];
+  state.removedNodes = Array.isArray(snap.removedNodes) ? snap.removedNodes : [];
   state.preferredConductorMac = typeof snap.preferredConductorMac === "string" ? snap.preferredConductorMac : "";
   state.activeQuestion = snap.activeQuestion || null;
   state.events = Array.isArray(snap.events) ? snap.events : [];
@@ -347,6 +348,9 @@ function applySnapshot(snap) {
     onSetPrimary: (mac) => {
       void apiPost(`/api/super/${encodeURIComponent(mac)}/primary`, {});
     },
+    onRemove: (mac) => {
+      void apiRequest("DELETE", `/api/swarm/nodes/${encodeURIComponent(mac)}`);
+    },
   });
   syncVirtualAgentCards({
     virtualSessions: state.virtualSessions,
@@ -364,6 +368,7 @@ function applySnapshot(snap) {
   renderActivityFeed(state.events, eventFeedEl, eventCountEl);
   messageBar.syncBoards(state.boards);
   questionBanner.sync(state.activeQuestion);
+  rosterPanel.sync(state.removedNodes);
 }
 
 function connectWebSocket() {
@@ -473,6 +478,7 @@ initNetworkPanel();
 initMcpPanel();
 const messageBar = initMicroMessageBar();
 const questionBanner = initQuestionBanner();
+const rosterPanel = initRosterPanel();
 
 connectWebSocket();
 fetch("/api/boards")

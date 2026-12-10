@@ -235,6 +235,22 @@
 .question-countdown { color: #fcd34d; font-weight: 600; }
 .question-banner-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 
+.super-actions .btn[hidden] { display: none; }
+
+/* Dynamic Swarm Roster Controls (Inside USB Flasher Bay) */
+.roster-removed-wrap { display: flex; flex-direction: column; gap: 8px; padding-top: 6px; border-top: 1px solid rgba(148, 163, 184, 0.14); }
+.roster-removed-wrap[hidden] { display: none; }
+.roster-removed-list { display: flex; flex-direction: column; gap: 8px; }
+.roster-removed-row {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 9px 12px; border-radius: 8px;
+  background: linear-gradient(180deg, rgba(14, 19, 28, 0.85) 0%, rgba(8, 12, 18, 0.9) 100%);
+  border: 1px dashed rgba(148, 163, 184, 0.28);
+}
+.roster-add-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 4px; }
+.roster-add-form .roster-add-mac { width: auto; flex: 1 1 220px; min-width: 180px; }
+.roster-add-form .roster-add-kind { width: 150px; flex: 0 0 150px; }
+
 /* Responsive Layout & Reduced Motion */
 @media (min-width: 640px) {
   .net-box + .net-box { border-top: none; border-left: 1px solid rgba(148, 163, 184, 0.12); }
@@ -256,6 +272,7 @@
   .msg-bar .msg-dur { width: 74px; flex: 0 0 74px; }
   .mcp-add-form #mcp-srv-name, .mcp-add-form .mcp-transport-sel { width: 100%; flex: 1 1 100%; }
   .flash-form .flash-port-sel, .flash-form .flash-env-sel { width: 100%; flex: 1 1 100%; }
+  .roster-add-form .roster-add-kind { width: 100%; flex: 1 1 100%; }
   .board-grid, .super-strip { grid-template-columns: 1fr; }
 }
 @media (max-width: 420px) {

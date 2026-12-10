@@ -8,6 +8,7 @@ BASE_URL="http://127.0.0.1:${PORT}"
 SESSION="swarm-hud-${PORT}"
   TEMP_NET_CFG="/tmp/swarm-hud-net-${PORT}.json"
   TEMP_MCP_CFG="/tmp/swarm-hud-mcp-${PORT}.json"
+  TEMP_ROSTER_CFG="/tmp/swarm-hud-roster-${PORT}.json"
   SERVER_PID=""
 
 cleanup() {
@@ -16,14 +17,14 @@ cleanup() {
     kill "$SERVER_PID" 2>/dev/null || true
     wait "$SERVER_PID" 2>/dev/null || true
   fi
-  rm -f "$TEMP_NET_CFG" "$TEMP_MCP_CFG"
+  rm -f "$TEMP_NET_CFG" "$TEMP_MCP_CFG" "$TEMP_ROSTER_CFG"
 }
 trap cleanup EXIT
 
 echo "[hud-e2e] Starting mock companion daemon on ${BASE_URL}..."
 cd "$COMPANION_DIR"
-rm -f "$TEMP_NET_CFG" "$TEMP_MCP_CFG"
-SWARM_MCP_CLIENTS_PATH="$TEMP_MCP_CFG" SWARM_CONFIG_PATH="$TEMP_NET_CFG" MOCK_SWARM=1 PORT="$PORT" ./node_modules/.bin/tsx src/cli.ts >"/tmp/swarm-hud-${PORT}.log" 2>&1 &
+rm -f "$TEMP_NET_CFG" "$TEMP_MCP_CFG" "$TEMP_ROSTER_CFG"
+SWARM_ROSTER_PATH="$TEMP_ROSTER_CFG" SWARM_MCP_CLIENTS_PATH="$TEMP_MCP_CFG" SWARM_CONFIG_PATH="$TEMP_NET_CFG" MOCK_SWARM=1 PORT="$PORT" ./node_modules/.bin/tsx src/cli.ts >"/tmp/swarm-hud-${PORT}.log" 2>&1 &
 SERVER_PID=$!
 
 for _ in $(seq 1 40); do
@@ -349,8 +350,8 @@ MCP_CHECK=$(playwright-cli -s="$SESSION" eval "() => ({
 })")
 echo "$MCP_CHECK"
 echo "$MCP_CHECK" | grep -q '/mcp'
-echo "$MCP_CHECK" | grep -q 'CONNECTED (13 tools)'
-echo "$MCP_CHECK" | grep -q '"toolCount": 13'
+echo "$MCP_CHECK" | grep -q 'CONNECTED (16 tools)'
+echo "$MCP_CHECK" | grep -q '"toolCount": 16'
 
 echo "[hud-e2e] Verifying Phase 19 remote Wi-Fi C3 card & teal WI-FI badge (using auto-generated Bearer token)..."
 AUTO_TOKEN=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).token || "")' "$TEMP_NET_CFG")
@@ -434,6 +435,34 @@ echo "$QA_DONE" | grep -q '"bannerHidden": true'
 echo "$QA_DONE" | grep -q 'Q&A'
 echo "$QA_DONE" | grep -q 'Deploy v2.4?'
 echo "$QA_DONE" | grep -q 'Yes (via Mission Control HUD)'
+
+echo "[hud-e2e] Verifying Phase 24 Dynamic Swarm Roster (Remove Face -> Removed Nodes -> Restore)..."
+ROSTER_BEFORE=$(playwright-cli -s="$SESSION" eval "() => document.querySelectorAll('.board-card').length")
+playwright-cli -s="$SESSION" eval "() => {
+  const btn = Array.from(document.querySelectorAll('.board-card [data-action=\"remove\"]')).find(b => !b.hidden);
+  btn?.click();
+}" >/dev/null
+sleep 0.45
+ROSTER_REMOVED=$(playwright-cli -s="$SESSION" eval "() => ({
+  cards: document.querySelectorAll('.board-card').length,
+  removedVisible: !document.getElementById('roster-removed-wrap')?.hidden,
+  removedRows: document.querySelectorAll('#roster-removed-list .roster-removed-row').length
+})")
+echo "$ROSTER_REMOVED"
+echo "$ROSTER_REMOVED" | grep -q '"removedVisible": true'
+echo "$ROSTER_REMOVED" | grep -q '"removedRows": 1'
+
+playwright-cli -s="$SESSION" eval "() => {
+  document.querySelector('#roster-removed-list [data-action=\"restore-node\"]')?.click();
+}" >/dev/null
+sleep 0.45
+ROSTER_RESTORED=$(playwright-cli -s="$SESSION" eval "() => ({
+  cards: document.querySelectorAll('.board-card').length,
+  removedHidden: Boolean(document.getElementById('roster-removed-wrap')?.hidden)
+})")
+echo "$ROSTER_RESTORED"
+echo "$ROSTER_RESTORED" | grep -q '"removedHidden": true'
+[[ "$(echo "$ROSTER_BEFORE" | grep -oE '^[0-9]+$')" == "$(echo "$ROSTER_RESTORED" | grep -oE '"cards": [0-9]+' | grep -oE '[0-9]+')" ]]
 
 echo "[hud-e2e] Checking browser console for errors..."
 CONSOLE_OUT=$(playwright-cli -s="$SESSION" console error)

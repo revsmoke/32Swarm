@@ -44,6 +44,7 @@ export interface BoardFlasherOptions {
   pioBin?: string;
   projectRoot?: string;
   spawnFn?: SpawnFn;
+  onFlashSucceeded?: (info: { mac: string; env: FlashTargetEnv; port: string }) => void;
 }
 
 export interface StartFlashParams {
@@ -61,6 +62,7 @@ export type StartFlashResult =
 const VALID_PORT_RE = /^\/dev\/(cu|tty)\.[A-Za-z0-9._-]+$/;
 const ANSI_RE = /\x1B\[[0-9;?]*[ -/]*[@-~]/g;
 const WRITING_PCT_RE = /Writing at 0x[0-9a-fA-F]+\.\.\.\s*\((\d+)\s*%\)/;
+const ESPTOOL_MAC_RE = /\bMAC:\s*([0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5})\b/;
 const ERR_LINE_RE = /wrong chip|chip.*mismatch|serial.*busy|resource busy|could not open port|failed to connect|fatal error|\*\*\* \[upload\]|error:/i;
 const MAX_LOG_LINES = 45;
 const MAX_LINE_LEN = 200;
@@ -132,6 +134,7 @@ export class BoardFlasherService {
   private readonly explicitPioBin?: string;
   private readonly projectRoot: string;
   private readonly spawnFn: SpawnFn;
+  private readonly onFlashSucceeded?: (info: { mac: string; env: FlashTargetEnv; port: string }) => void;
   private job: FlashJobState = makeIdleJob();
   private nextJobId = 0;
   private activeChild: SpawnChildLike | null = null;
@@ -141,6 +144,7 @@ export class BoardFlasherService {
     if (options.pioBin !== undefined) this.explicitPioBin = options.pioBin;
     this.projectRoot = options.projectRoot ?? resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
     this.spawnFn = options.spawnFn ?? ((cmd, args, opts) => spawn(cmd, args, opts) as unknown as SpawnChildLike);
+    if (options.onFlashSucceeded) this.onFlashSucceeded = options.onFlashSucceeded;
   }
 
   private resolvePioBin(): string | null {
@@ -175,6 +179,10 @@ export class BoardFlasherService {
   private pushLog(rawLine: string): void {
     const parsed = parsePioProgressLine(rawLine, this.job.phase, this.job.progressPct);
     if (!parsed.cleanLine) return;
+    const macMatch = ESPTOOL_MAC_RE.exec(parsed.cleanLine);
+    if (macMatch?.[1] && !this.job.mac) {
+      this.job.mac = macMatch[1].toUpperCase();
+    }
     this.job.phase = parsed.phase;
     this.job.progressPct = parsed.progressPct;
     this.job.logs.push(parsed.cleanLine);
@@ -244,6 +252,9 @@ export class BoardFlasherService {
         this.job.status = "succeeded";
         this.job.phase = "done";
         this.job.progressPct = 100;
+        if (this.job.env) {
+          this.onFlashSucceeded?.({ mac: this.job.mac, env: this.job.env, port: this.job.port });
+        }
       } else {
         this.job.status = "failed";
         this.job.phase = "error";
@@ -271,12 +282,19 @@ export class BoardFlasherService {
     }
     this.mockTimers.push(
       setTimeout(() => {
+        if (!this.job.mac) {
+          const digits = (this.job.port.match(/\d+/g)?.join("") || "01").slice(-2).padStart(2, "0");
+          this.job.mac = `AA:BB:CC:DD:F0:${digits}`;
+        }
         this.job.status = "succeeded";
         this.job.phase = "done";
         this.job.progressPct = 100;
         this.job.exitCode = 0;
         this.job.finishedMs = Date.now();
         this.mockTimers = [];
+        if (this.job.env) {
+          this.onFlashSucceeded?.({ mac: this.job.mac, env: this.job.env, port: this.job.port });
+        }
         onFinished?.(this.getJob());
       }, 350),
     );

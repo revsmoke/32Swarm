@@ -213,6 +213,38 @@ void test_daemon_question_commands_json_and_remote_sync() {
     TEST_ASSERT_EQUAL_UINT32(45000u, sync.qMs);
 }
 
+void test_question_ask_idempotent_duplicate_qid() {
+    QuestionState q;
+    TEST_ASSERT_TRUE(q.ask(101, "Deploy?", "Run|Dry|Skip", 30000, 1000));
+    // User selects option 1 ("Dry") at t=1020ms
+    q.onButton(ButtonEvent::SingleClick, 1020);
+    TEST_ASSERT_EQUAL_UINT8(1u, q.selectedIndex());
+
+    // Staggered duplicate packet #2 arrives 35ms later -> must NOT reset selection or startMs!
+    TEST_ASSERT_FALSE(q.ask(101, "Deploy?", "Run|Dry|Skip", 30000, 1055));
+    TEST_ASSERT_TRUE(q.isActive(1055));
+    TEST_ASSERT_EQUAL_UINT8(1u, q.selectedIndex());
+    TEST_ASSERT_EQUAL_STRING("Dry", q.selectedOption());
+    // Original startMs=1000 preserved -> expires at 31000, not 31055
+    TEST_ASSERT_FALSE(q.isActive(31000));
+
+    // User submits qid 101 at t=2000; delayed replay at t=2060 must NOT re-open it
+    auto res = q.onButton(ButtonEvent::LongPress, 2000);
+    TEST_ASSERT_TRUE(res.fired);
+    TEST_ASSERT_FALSE(q.ask(101, "Deploy?", "Run|Dry|Skip", 30000, 2060));
+    TEST_ASSERT_FALSE(q.isActive(2060));
+
+    // A brand-new qid 102 activates cleanly
+    TEST_ASSERT_TRUE(q.ask(102, "Next?", "Yes|No", 20000, 2100));
+    TEST_ASSERT_TRUE(q.isActive(2100));
+    TEST_ASSERT_EQUAL_UINT8(0u, q.selectedIndex());
+
+    // Explicit clear(102) also blocks delayed replay of 102
+    q.clear(102);
+    TEST_ASSERT_FALSE(q.ask(102, "Next?", "Yes|No", 20000, 2150));
+    TEST_ASSERT_FALSE(q.isActive(2150));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_parse_pipe_options_and_fallbacks);
@@ -220,5 +252,6 @@ int main() {
     RUN_TEST(test_espnow_question_packets_65_bytes);
     RUN_TEST(test_lora_question_packets_68_bytes);
     RUN_TEST(test_daemon_question_commands_json_and_remote_sync);
+    RUN_TEST(test_question_ask_idempotent_duplicate_qid);
     return UNITY_END();
 }

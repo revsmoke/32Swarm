@@ -123,6 +123,29 @@ export function registerSwarmResourcesAndPrompts(
     }),
   );
 
+  server.registerResource(
+    "roster",
+    "swarm://roster",
+    { title: "Dynamic Swarm Roster", mimeType: "application/json" },
+    async (uri) => ({
+      contents: [
+        {
+          uri: uri.href,
+          mimeType: "application/json",
+          text: JSON.stringify(
+            {
+              faces: deps.store.getBoards(),
+              superNodes: deps.store.getSuperNodes(),
+              removed: deps.roster.getRemovedNodes(),
+            },
+            null,
+            2,
+          ),
+        },
+      ],
+    }),
+  );
+
   // 3 Prompts
   server.registerPrompt(
     "setup_new_board",

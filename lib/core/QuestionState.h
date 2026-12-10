@@ -55,6 +55,7 @@ public:
 private:
     bool active_ = false;
     uint32_t qid_ = 0;
+    uint32_t lastResolvedQid_ = 0;
     uint32_t startMs_ = 0;
     uint32_t timeoutMs_ = QUESTION_DEFAULT_TIMEOUT_MS;
     char prompt_[SWARM_LABEL_SIZE] = "";

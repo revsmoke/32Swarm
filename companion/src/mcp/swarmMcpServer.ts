@@ -6,9 +6,12 @@ import { SWARM_MOODS } from "../protocol.js";
 import type { QuestionManager } from "../questionManager.js";
 import type { Transport } from "../serialBridge.js";
 import type { SwarmStore } from "../store.js";
+import type { SuperBoardSyncTracker } from "../superBoardSync.js";
+import type { SwarmRosterService } from "../swarmRoster.js";
 import { collectSystemDiagnostics } from "./diagnostics.js";
 import { registerSwarmQuestionTools } from "./swarmMcpQuestions.js";
 import { registerSwarmResourcesAndPrompts } from "./swarmMcpResources.js";
+import { registerSwarmRosterTools } from "./swarmMcpRoster.js";
 
 export interface SwarmMcpDeps {
   store: SwarmStore;
@@ -16,6 +19,9 @@ export interface SwarmMcpDeps {
   transport: Transport;
   networkAdmin: NetworkAdminService;
   questions: QuestionManager;
+  roster: SwarmRosterService;
+  superSync: SuperBoardSyncTracker;
+  nextTick: () => number;
   repoRoot: string;
   port: number;
   allowLan: boolean;
@@ -411,6 +417,7 @@ export function createSwarmMcpServer(deps: SwarmMcpDeps): McpServer {
   );
 
   registerSwarmQuestionTools(server, deps);
+  registerSwarmRosterTools(server, deps);
   registerSwarmResourcesAndPrompts(server, deps, getStatusPayload);
   return server;
 }

@@ -12,10 +12,12 @@ import {
 import type { QuestionManager } from "./questionManager.js";
 import { buildRemoteBoardPayload, parseRemoteBoardQuery } from "./remoteBoardSync.js";
 import type { SwarmStore } from "./store.js";
+import type { SwarmRosterService } from "./swarmRoster.js";
 
 export interface RemoteRouteContext {
   store: SwarmStore;
   questions?: QuestionManager;
+  roster?: SwarmRosterService;
   authToken?: string;
   sendCommand(cmd: DaemonCommand): void;
   onRemotePing?: (ev: LoraEventRecord) => void;
@@ -125,6 +127,30 @@ export async function handleRemoteRoute(
       sendJson(req, res, 400, { error: "Required: valid 'mac' query parameter" });
       return true;
     }
+    if (ctx.roster?.isRemoved(q.mac)) {
+      ctx.roster.noteRemovedBeacon(q.mac, "face", q.rssi);
+      sendJson(req, res, 200, {
+        ok: true,
+        removed: true,
+        tick: ctx.nextTick(),
+        slot: 0,
+        mood: "idle",
+        label: "",
+        subtext: "",
+        identifySeq: 0,
+        identifyActive: false,
+        microMsgSeq: 0,
+        microMsgTitle: "",
+        microMsgText: "",
+        microMsgMood: "done",
+        microMsgMs: 0,
+        qid: 0,
+        qPrompt: "",
+        qOptions: "",
+        qMs: 0,
+      });
+      return true;
+    }
     const board = ctx.store.onBoardSeen({
       mac: q.mac,
       isConductor: false,
@@ -178,7 +204,9 @@ export async function handleRemoteRoute(
     let promoteConductor = false;
     let commands: Array<Record<string, unknown>> = [];
 
-    if (reqMac && prefMac && reqMac === prefMac && !usbPreferred) {
+    if (reqMac && ctx.roster?.isRemoved(reqMac)) {
+      ctx.roster.noteRemovedBeacon(reqMac, "super");
+    } else if (reqMac && prefMac && reqMac === prefMac && !usbPreferred) {
       promoteConductor = true;
       ctx.yieldToWifiConductor?.(reqMac);
 
@@ -222,6 +250,14 @@ export async function handleRemoteRoute(
     const parsed = parseConductorObject(body);
     if (!parsed) {
       sendJson(req, res, 400, { error: "Unsupported or invalid remote event payload" });
+      return true;
+    }
+
+    if ("mac" in parsed && ctx.roster?.isRemoved(parsed.mac)) {
+      const kind = parsed.type === "super_seen" || parsed.type === "remote_action" ? "super" : "face";
+      const rssi = "rssi" in parsed && typeof parsed.rssi === "number" ? parsed.rssi : undefined;
+      ctx.roster.noteRemovedBeacon(parsed.mac, kind, rssi);
+      sendJson(req, res, 200, { ok: true, ignored: true, removed: true });
       return true;
     }
 

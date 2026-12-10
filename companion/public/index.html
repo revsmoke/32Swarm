@@ -204,6 +204,21 @@
         </div>
 
         <div id="flash-feedback" class="net-feedback mono-meta" role="status" aria-live="polite" hidden></div>
+
+        <div id="roster-removed-wrap" class="roster-removed-wrap" hidden>
+          <span class="group-label">Removed Nodes</span>
+          <div id="roster-removed-list" class="roster-removed-list"></div>
+        </div>
+
+        <form id="roster-add-form" class="roster-add-form" autocomplete="off">
+          <input id="roster-add-mac" class="meta-input roster-add-mac" maxlength="20" placeholder="Add Node by MAC (AA:BB:CC:DD:EE:FF)" aria-label="Node MAC Address" />
+          <select id="roster-add-kind" class="meta-input roster-add-kind" aria-label="Node Type">
+            <option value="face" selected>Swarm Face</option>
+            <option value="super">SUPER-SAT</option>
+          </select>
+          <button id="roster-add-btn" type="submit" class="btn btn-sm">Add to Swarm</button>
+        </form>
+        <div id="roster-feedback" class="net-feedback mono-meta" role="status" aria-live="polite" hidden></div>
       </section>
 
       <section id="network-panel" class="panel network-panel" aria-label="Wi-Fi and Tailscale Admin">

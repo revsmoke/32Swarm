@@ -14,6 +14,10 @@ import {
   buildSessionRemoveCmd, buildSessionSyncCmd, handleRemoteAction, performSuperIdentify,
   SUPER_IDENTIFY_MS, type RemoteActionMsg, type SuperSeenMsg,
 } from "./superNodes.js";
+import {
+  enrollBoardInStore, enrollSuperNodeInStore, removeBoardFromStore, removeSuperNodeFromStore,
+  type StoreRosterContext,
+} from "./storeRoster.js";
 
 export type AgentUpdateInput = SessionUpdateArgs;
 export type AgentUpdateResult = SessionUpdateResult;
@@ -47,29 +51,20 @@ export class SwarmStore {
   private eventSeq = 0;
   private microMsgSeq = 0;
 
-  constructor(now: () => number = () => Date.now()) {
-    this.now = now;
-  }
-
-  nowMs(): number {
-    return this.now();
-  }
-
+  constructor(now: () => number = () => Date.now()) { this.now = now; }
+  nowMs(): number { return this.now(); }
   subscribe(listener: (ev: StoreChangeEvent) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
-
   private emit(ev: StoreChangeEvent): void { for (const listener of this.listeners) listener(ev); }
 
   getBoards(): BoardRecord[] {
     return Array.from(this.boards.values()).map((b) => ({ ...b })).sort((a, b) => a.slot - b.slot || a.mac.localeCompare(b.mac));
   }
-
   getBoard(mac: string): BoardRecord | undefined {
     const norm = normalizeMac(mac);
-    if (!norm) return undefined;
-    const found = this.boards.get(norm);
+    const found = norm ? this.boards.get(norm) : undefined;
     return found ? { ...found } : undefined;
   }
 
@@ -469,8 +464,18 @@ export class SwarmStore {
     return { type: "broadcast_mood", mood: "idle", label: "", subtext: "" };
   }
 
-  identifyBoard(mac: string): DaemonCommand | null {
-    const result = this.setBoardState(mac, { identify: true });
-    return result ? result.command : null;
+  identifyBoard(mac: string): DaemonCommand | null { return this.setBoardState(mac, { identify: true })?.command ?? null; }
+  private rosterContext(): StoreRosterContext {
+    return {
+      boards: this.boards, superNodes: this.superNodes, boardUpdatedMs: this.boardUpdatedMs,
+      now: this.now, allocateSlot: (r, s, m) => this.allocateSlot(r, s, m),
+      demoteBoardSessionToVirtual: (b) => this.demoteBoardSessionToVirtual(b),
+      recordEvent: (ev) => { this.recordActivityEvent(ev); },
+      emitBoards: () => this.emit({ kind: "boards" }),
+    };
   }
+  enrollBoard(mac: string, opts?: { slot?: number; label?: string }): BoardRecord { return enrollBoardInStore(this.rosterContext(), mac, opts); }
+  enrollSuperNode(mac: string, role?: "super_satellite" | "super_conductor"): SuperNodeRecord { return enrollSuperNodeInStore(this.rosterContext(), mac, role); }
+  removeBoard(mac: string): { board: BoardRecord; releasedSession?: AgentSessionRecord } | null { return removeBoardFromStore(this.rosterContext(), mac); }
+  removeSuperNode(mac: string): SuperNodeRecord | null { return removeSuperNodeFromStore(this.rosterContext(), mac); }
 }
