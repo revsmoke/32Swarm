@@ -172,6 +172,41 @@
         </div>
       </section>
 
+      <section id="cyd-panel" class="panel cyd-panel" aria-label="CYD 2.8 inch Mobile Commander">
+        <div class="panel-header">
+          <div class="panel-title-group">
+            <h2>CYD 2.8&quot; Mobile Commander (A2UI + Audio)</h2>
+            <span id="cyd-status-badge" class="role-badge">STANDBY (OFFLINE)</span>
+          </div>
+          <span id="cyd-rssi-meta" class="mono-meta">Preview Ready · Audio #0</span>
+        </div>
+
+        <div class="cyd-grid">
+          <div class="cyd-preview-col">
+            <div class="cyd-bezel">
+              <canvas id="cyd-canvas" class="cyd-canvas" width="320" height="240" aria-label="320 by 240 CYD A2UI color preview"></canvas>
+            </div>
+            <div id="cyd-touch-actions" class="cyd-touch-actions" role="group" aria-label="CYD Touch Actions"></div>
+            <ul id="cyd-commentary" class="cyd-commentary"></ul>
+          </div>
+
+          <div class="cyd-controls-col">
+            <form id="cyd-speak-form" class="cyd-speak-form" autocomplete="off">
+              <input id="cyd-speak-input" class="meta-input cyd-speak-input" maxlength="140" placeholder="Speak aloud on CYD speaker (leave blank for swarm briefing)…" aria-label="Speak Aloud Text" />
+              <button id="cyd-speak-btn" type="submit" class="btn btn-primary btn-sm">Speak</button>
+              <button id="cyd-chime-btn" type="button" class="btn btn-sm">Chime</button>
+            </form>
+            <div class="cyd-toggle-row">
+              <button id="cyd-voice-btn" type="button" class="btn btn-ghost btn-sm" aria-pressed="true">Voice: On</button>
+              <button id="cyd-chimes-btn" type="button" class="btn btn-ghost btn-sm" aria-pressed="true">Chimes: On</button>
+              <button id="cyd-demo-a2ui-btn" type="button" class="btn btn-sm">Push A2UI Demo</button>
+              <button id="cyd-clear-a2ui-btn" type="button" class="btn btn-ghost btn-sm">Clear Override</button>
+            </div>
+            <div id="cyd-feedback" class="net-feedback mono-meta" role="status" aria-live="polite" hidden></div>
+          </div>
+        </div>
+      </section>
+
       <section id="flash-panel" class="panel flash-panel" aria-label="Add and Flash Swarm Face">
         <div class="panel-header">
           <div class="panel-title-group">
@@ -188,6 +223,7 @@
           <select id="flash-env-select" class="meta-input flash-env-sel" aria-label="Firmware Target">
             <option value="esp32c3_oled" selected>0.42&quot; ESP32-C3 Swarm Face</option>
             <option value="heltec_v4_super">Heltec V4.3 Super-Node</option>
+            <option value="cyd_28_commander">2.8&quot; CYD Color Touch Commander</option>
           </select>
           <button id="flash-start-btn" type="submit" class="btn btn-primary btn-sm">Flash Firmware</button>
         </form>

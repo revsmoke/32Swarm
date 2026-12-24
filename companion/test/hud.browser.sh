@@ -350,8 +350,8 @@ MCP_CHECK=$(playwright-cli -s="$SESSION" eval "() => ({
 })")
 echo "$MCP_CHECK"
 echo "$MCP_CHECK" | grep -q '/mcp'
-echo "$MCP_CHECK" | grep -q 'CONNECTED (16 tools)'
-echo "$MCP_CHECK" | grep -q '"toolCount": 16'
+echo "$MCP_CHECK" | grep -q 'CONNECTED (19 tools)'
+echo "$MCP_CHECK" | grep -q '"toolCount": 19'
 
 echo "[hud-e2e] Verifying Phase 19 remote Wi-Fi C3 card & teal WI-FI badge (using auto-generated Bearer token)..."
 AUTO_TOKEN=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).token || "")' "$TEMP_NET_CFG")
@@ -463,6 +463,21 @@ ROSTER_RESTORED=$(playwright-cli -s="$SESSION" eval "() => ({
 echo "$ROSTER_RESTORED"
 echo "$ROSTER_RESTORED" | grep -q '"removedHidden": true'
 [[ "$(echo "$ROSTER_BEFORE" | grep -oE '^[0-9]+$')" == "$(echo "$ROSTER_RESTORED" | grep -oE '"cards": [0-9]+' | grep -oE '[0-9]+')" ]]
+
+echo "[hud-e2e] Verifying Phase 25 CYD 2.8\" Mobile Commander panel & Push A2UI Demo..."
+playwright-cli -s="$SESSION" eval "() => { document.getElementById('cyd-demo-a2ui-btn')?.click(); }" >/dev/null
+sleep 0.4
+CYD_CHECK=$(playwright-cli -s="$SESSION" eval "() => ({
+  panel: Boolean(document.getElementById('cyd-panel')),
+  cydOpt: Boolean(document.querySelector('#flash-env-select option[value=\"cyd_28_commander\"]')),
+  btns: Array.from(document.querySelectorAll('#cyd-touch-actions button')).map(b => b.textContent?.trim()),
+  feedback: document.getElementById('cyd-feedback')?.textContent?.trim()
+})")
+echo "$CYD_CHECK"
+echo "$CYD_CHECK" | grep -q '"panel": true'
+echo "$CYD_CHECK" | grep -q '"cydOpt": true'
+echo "$CYD_CHECK" | grep -q '"Ship"'
+echo "$CYD_CHECK" | grep -q 'Pushed A2UI demo surface'
 
 echo "[hud-e2e] Checking browser console for errors..."
 CONSOLE_OUT=$(playwright-cli -s="$SESSION" console error)

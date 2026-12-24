@@ -205,6 +205,54 @@ server.registerTool(
     asToolRes(await daemonFetch(`/api/swarm/nodes/${encodeURIComponent(args.target)}`, "DELETE")),
 );
 
+server.registerTool(
+  "swarm_cyd_render_a2ui",
+  {
+    title: "Render Custom A2UI Surface on CYD",
+    description: "Pushes an interactive a2ui.org-style surface to the 2.8\" CYD Color Touch Commander.",
+    inputSchema: {
+      surfaceId: z.string().max(24).optional(),
+      layout: z.enum(["face", "card", "overview"]).optional(),
+      title: z.string().max(24).optional(),
+      headline: z.string().max(28).optional(),
+      subtext: z.string().max(34).optional(),
+      body: z.string().max(96).optional(),
+      buttons: z.array(AnyObj).max(4).optional(),
+      speak: z.string().max(140).optional(),
+      ttlMs: z.number().int().min(3000).max(300000).optional(),
+      waitForAction: z.boolean().optional(),
+      clear: z.boolean().optional(),
+    },
+    outputSchema: AnyObj,
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  async (args) => asToolRes(await daemonFetch("/api/cyd/a2ui", "POST", args)),
+);
+
+server.registerTool(
+  "swarm_cyd_speak",
+  {
+    title: "Speak Aloud on CYD Speaker",
+    description: "Speaks a message aloud and/or triggers a chime on the CYD Commander speaker.",
+    inputSchema: { text: z.string().max(140).optional(), chime: z.string().optional() },
+    outputSchema: AnyObj,
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  async (args) => asToolRes(await daemonFetch("/api/cyd/speak", "POST", args)),
+);
+
+server.registerTool(
+  "swarm_cyd_status",
+  {
+    title: "Get CYD Commander Status",
+    description: "Returns live CYD 2.8\" Commander online state, active A2UI surface, and commentary.",
+    inputSchema: {},
+    outputSchema: AnyObj,
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  async () => asToolRes(await daemonFetch("/api/cyd/status")),
+);
+
 server.registerResource("status", "swarm://status", { title: "Live 32Swarm Status", mimeType: "application/json" }, async (uri) => ({
   contents: [{ uri: uri.href, mimeType: "application/json", text: JSON.stringify(await daemonFetch("/api/boards"), null, 2) }],
 }));
@@ -215,6 +263,10 @@ server.registerResource("questions", "swarm://questions", { title: "Interactive 
 
 server.registerResource("roster", "swarm://roster", { title: "Dynamic Swarm Roster", mimeType: "application/json" }, async (uri) => ({
   contents: [{ uri: uri.href, mimeType: "application/json", text: JSON.stringify(await daemonFetch("/api/swarm/roster"), null, 2) }],
+}));
+
+server.registerResource("cyd", "swarm://cyd", { title: "CYD 2.8\" Mobile Commander", mimeType: "application/json" }, async (uri) => ({
+  contents: [{ uri: uri.href, mimeType: "application/json", text: JSON.stringify(await daemonFetch("/api/cyd/status"), null, 2) }],
 }));
 
 const transport = new StdioServerTransport();

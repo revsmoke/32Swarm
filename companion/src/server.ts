@@ -8,6 +8,9 @@ import { handleBoardRoute } from "./boardRoutes.js";
 import { handleFlashRoute } from "./flashRoutes.js";
 import { translateClaudeHookPayload } from "./claudeHooks.js";
 import { translateCodexHookPayload } from "./codexHooks.js";
+import { CydAgentHarness } from "./cydAgentHarness.js";
+import { handleCydRoute } from "./cydRoutes.js";
+import { CydTtsAudioEngine } from "./cydTtsAudio.js";
 import { SwarmDemoController } from "./demo.js";
 import {
   corsHeaders,
@@ -47,6 +50,7 @@ export interface CompanionServerOptions {
   logDir?: string;
   networkAdmin?: NetworkAdminService;
   boardFlasher?: BoardFlasherService;
+  cydTts?: CydTtsAudioEngine;
   logger?: (line: string) => void;
   onRemotePing?: (ev: LoraEventRecord) => void;
 }
@@ -79,6 +83,7 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
   const boardFlasher = options.boardFlasher ?? new BoardFlasherService({ projectRoot: repoRoot });
   const roster = new SwarmRosterService(options.rosterPath ? { configPath: options.rosterPath } : {});
   const questions = new QuestionManager();
+  const cydTts = options.cydTts ?? new CydTtsAudioEngine();
   const superSync = new SuperBoardSyncTracker();
   const wifiCommandQueue = new WifiCommandQueue();
   const postFlashTimers = new Set<ReturnType<typeof setTimeout>>();
@@ -90,10 +95,9 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
 
   const dispatchCommand = (cmd: DaemonCommand): void => {
     transport.send(cmd);
-    if (transport.isWifiConductorActive?.()) {
-      wifiCommandQueue.enqueue(cmd);
-    }
+    if (transport.isWifiConductorActive?.()) wifiCommandQueue.enqueue(cmd);
   };
+  const cyd = new CydAgentHarness({ store, questions, roster, tts: cydTts, dispatch: dispatchCommand });
 
   const commandTransport: Transport = {
     send: dispatchCommand,
@@ -126,6 +130,7 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
     preferredConductorMac: networkAdmin.getPreferredConductorMac(),
     activeQuestion: questions.getActiveQuestion(),
     questions: questions.listQuestions(),
+    cyd: cyd.getStatus(),
     events: store.getEvents(),
     demoRunning: demo.isRunning(),
     transport: transport.status(),
@@ -198,6 +203,7 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
   });
   const unsubQuestions = questions.subscribe(() => broadcastSnapshot());
   const unsubRoster = roster.subscribe(() => broadcastSnapshot());
+  const unsubCyd = cyd.subscribe(() => broadcastSnapshot());
   const unsubStore = store.subscribe((ev) => {
     if (ev.kind === "event" && ev.activityEvent) {
       logger?.(formatActivityLog(ev.activityEvent));
@@ -234,7 +240,8 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
       }
 
       const rosterCtx = { store, roster, questions, superSync, dispatch: dispatchCommand, nextTick: () => ++remoteTick, logger };
-      if (await handleMcpRoute(method, pathname, req, res, { store, demo, transport: commandTransport, networkAdmin, questions, roster, superSync, nextTick: () => ++remoteTick, repoRoot, port: boundPort, allowLan, ...(options.logDir ? { logDir: options.logDir } : {}), logger })) return;
+      if (await handleMcpRoute(method, pathname, req, res, { store, demo, transport: commandTransport, networkAdmin, questions, roster, cyd, superSync, nextTick: () => ++remoteTick, repoRoot, port: boundPort, allowLan, ...(options.logDir ? { logDir: options.logDir } : {}), logger })) return;
+      if (await handleCydRoute(method, pathname, req, res, { cyd, authToken: networkAdmin.getActiveAuthToken() || undefined })) return;
       if (await handleQuestionRoute(method, pathname, req, res, { store, questions, dispatch: dispatchCommand })) return;
       if (await handleRosterRoute(method, pathname, req, res, rosterCtx)) return;
       if (await handleMcpClientRoute(method, pathname, req, res, { mcpClients, store, transport: commandTransport, logger })) return;
@@ -461,7 +468,9 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
       unsubStatus?.();
       unsubQuestions();
       unsubRoster();
+      unsubCyd();
       unsubStore();
+      cyd.dispose();
       questions.dispose();
       for (const ws of clients) ws.terminate();
       clients.clear();

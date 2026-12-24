@@ -1,0 +1,97 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+#include "SwarmProtocol.h"
+
+namespace core {
+
+constexpr size_t MAX_A2UI_TILES = 8;
+constexpr size_t MAX_A2UI_BUTTONS = 4;
+constexpr size_t A2UI_MAX_AUDIO_LEN = 45056;
+constexpr int16_t CYD_SCREEN_W = 320;
+constexpr int16_t CYD_SCREEN_H = 240;
+
+enum class A2uiLayout : uint8_t {
+    Face = 0,
+    Card = 1,
+    Overview = 2
+};
+
+enum class A2uiAccent : uint8_t {
+    Cyan = 0,
+    Emerald = 1,
+    Amber = 2,
+    Lime = 3,
+    Rose = 4,
+    Indigo = 5,
+    White = 6
+};
+
+enum class A2uiButtonStyle : uint8_t {
+    Primary = 0,
+    Secondary = 1,
+    Danger = 2,
+    Success = 3,
+    Ghost = 4
+};
+
+struct A2uiTile {
+    uint8_t slot = 0;
+    char label[14] = "";
+    SwarmMood mood = SwarmMood::Idle;
+};
+
+struct A2uiButton {
+    char id[26] = "";
+    char label[18] = "";
+    A2uiButtonStyle style = A2uiButtonStyle::Secondary;
+};
+
+struct A2uiSurfaceState {
+    bool ok = false;
+    uint32_t rev = 0;
+    char surfaceId[28] = "swarm_face";
+    A2uiLayout layout = A2uiLayout::Face;
+    char title[28] = "32SWARM COMMANDER";
+    char badge[18] = "";
+    SwarmMood mood = SwarmMood::Idle;
+    A2uiAccent accent = A2uiAccent::Cyan;
+    char headline[40] = "";
+    char subtext[48] = "";
+    char body[144] = "";
+    int16_t progress = -1;
+    A2uiTile tiles[MAX_A2UI_TILES];
+    uint8_t tileCount = 0;
+    A2uiButton buttons[MAX_A2UI_BUTTONS];
+    uint8_t buttonCount = 0;
+    uint32_t chimeId = 0;
+    char chime[16] = "";
+    uint32_t audioId = 0;
+    uint32_t audioLen = 0;
+    bool muted = false;
+};
+
+struct TouchRect {
+    int16_t x = 0;
+    int16_t y = 0;
+    int16_t w = 0;
+    int16_t h = 0;
+};
+
+bool parseA2uiSyncJson(const char* body, A2uiSurfaceState& out);
+
+size_t computeA2uiButtonRects(uint8_t buttonCount, int16_t areaY, int16_t areaH,
+                              TouchRect outRects[MAX_A2UI_BUTTONS]);
+
+int hitTestA2uiButtons(int16_t tx, int16_t ty,
+                       const TouchRect rects[MAX_A2UI_BUTTONS], size_t count);
+
+size_t formatCydActionJson(char* out, size_t outSize,
+                           const uint8_t mac[6],
+                           const char* surfaceId,
+                           const char* actionId,
+                           const char* payload);
+
+} // namespace core

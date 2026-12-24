@@ -3,8 +3,11 @@ import { SerialPort } from "serialport";
 export interface SerialPortInfoLike {
   path: string;
   vendorId?: string;
+  productId?: string;
   serialNumber?: string;
 }
+
+export type UsbChipKind = "espressif" | "ch340" | "cp2102";
 
 export type ResolvePortReason = "explicit" | "preferred_mac" | "super_fallback" | "auto_first";
 
@@ -22,6 +25,19 @@ export interface ResolveConductorPortOptions {
 }
 
 const ESPRESSIF_VID = "303a";
+const CH340_VID = "1a86";
+const CH340_PIDS = new Set(["7523", "55d4"]);
+const CP2102_VID = "10c4";
+const CP2102_PIDS = new Set(["ea60"]);
+
+function classifyUsbChip(p: SerialPortInfoLike): UsbChipKind | null {
+  const vid = (p.vendorId ?? "").toLowerCase();
+  const pid = (p.productId ?? "").toLowerCase();
+  if (vid === ESPRESSIF_VID) return "espressif";
+  if (vid === CH340_VID && (!pid || CH340_PIDS.has(pid))) return "ch340";
+  if (vid === CP2102_VID && (!pid || CP2102_PIDS.has(pid))) return "cp2102";
+  return null;
+}
 
 export function normalizeMacSerialPath(portPath: string): string {
   return portPath.replace(/^\/dev\/tty\./, "/dev/cu.");
@@ -59,6 +75,27 @@ export async function listEspressifUsbPorts(
       });
     }
 
+    return boards.sort((a, b) => a.path.localeCompare(b.path));
+  } catch {
+    return [];
+  }
+}
+
+export async function listFlashableUsbPorts(
+  listPorts: () => Promise<SerialPortInfoLike[]> = () => SerialPort.list(),
+): Promise<Array<{ path: string; serialNumber: string; usbChip: UsbChipKind }>> {
+  try {
+    const raw = await listPorts();
+    const seen = new Set<string>();
+    const boards: Array<{ path: string; serialNumber: string; usbChip: UsbChipKind }> = [];
+    for (const p of raw) {
+      const usbChip = classifyUsbChip(p);
+      if (!usbChip) continue;
+      const path = normalizeMacSerialPath(p.path);
+      if (seen.has(path)) continue;
+      seen.add(path);
+      boards.push({ path, serialNumber: p.serialNumber ?? "", usbChip });
+    }
     return boards.sort((a, b) => a.path.localeCompare(b.path));
   } catch {
     return [];

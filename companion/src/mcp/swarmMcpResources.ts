@@ -146,6 +146,17 @@ export function registerSwarmResourcesAndPrompts(
     }),
   );
 
+  server.registerResource(
+    "cyd",
+    "swarm://cyd",
+    { title: "CYD 2.8\" Mobile Commander Status & A2UI Surface", mimeType: "application/json" },
+    async (uri) => ({
+      contents: [
+        { uri: uri.href, mimeType: "application/json", text: JSON.stringify(deps.cyd.getStatus(), null, 2) },
+      ],
+    }),
+  );
+
   // 3 Prompts
   server.registerPrompt(
     "setup_new_board",

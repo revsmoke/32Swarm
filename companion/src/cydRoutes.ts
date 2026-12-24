@@ -1,0 +1,176 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type { A2uiSurfaceInput } from "./a2uiCatalog.js";
+import type { CydAgentHarness, CydChimeKind } from "./cydAgentHarness.js";
+import { CYD_AUDIO_SAMPLE_RATE } from "./cydTtsAudio.js";
+import { corsHeaders, readJsonBody, sendJson } from "./httpUtils.js";
+import { isLoopbackAdminRequest } from "./networkRoutes.js";
+import { isAuthorizedBearer } from "./remoteRoutes.js";
+
+export interface CydRouteContext {
+  cyd: CydAgentHarness;
+  authToken?: string;
+}
+
+function isJsonContentType(req: IncomingMessage): boolean {
+  const ct = req.headers["content-type"];
+  return typeof ct === "string" && ct.trim().toLowerCase().startsWith("application/json");
+}
+
+function parseBoolParam(raw: string | null): boolean | undefined {
+  if (raw === null) return undefined;
+  const v = raw.trim().toLowerCase();
+  if (v === "1" || v === "true") return true;
+  if (v === "0" || v === "false") return false;
+  return undefined;
+}
+
+export async function handleCydRoute(
+  method: string,
+  pathname: string,
+  req: IncomingMessage,
+  res: ServerResponse,
+  ctx: CydRouteContext,
+): Promise<boolean> {
+  if (!pathname.startsWith("/api/cyd/")) return false;
+
+  // --- Remote CYD Device Endpoints (Bearer-protected) ---
+  if (method === "GET" && pathname === "/api/cyd/sync") {
+    if (!isAuthorizedBearer(req, ctx.authToken)) {
+      sendJson(req, res, 401, { error: "Unauthorized" });
+      return true;
+    }
+    const parsedUrl = new URL(req.url ?? "/api/cyd/sync", "http://127.0.0.1");
+    const rssiRaw = parsedUrl.searchParams.get("rssi");
+    const rssi = rssiRaw !== null ? Number.parseInt(rssiRaw, 10) : undefined;
+    const payload = ctx.cyd.buildSyncPayload({
+      mac: parsedUrl.searchParams.get("mac") ?? undefined,
+      ...(rssi !== undefined && Number.isFinite(rssi) ? { rssi } : {}),
+      view: parsedUrl.searchParams.get("view") ?? undefined,
+      muted: parseBoolParam(parsedUrl.searchParams.get("muted")),
+    });
+    sendJson(req, res, 200, payload);
+    return true;
+  }
+
+  const audioMatch = /^\/api\/cyd\/audio\/(\d+)$/.exec(pathname);
+  if (method === "GET" && audioMatch) {
+    if (!isAuthorizedBearer(req, ctx.authToken)) {
+      sendJson(req, res, 401, { error: "Unauthorized" });
+      return true;
+    }
+    const id = Number.parseInt(audioMatch[1] ?? "0", 10);
+    const pcm = ctx.cyd.getAudioClip(id);
+    if (!pcm) {
+      sendJson(req, res, 404, { error: "Audio clip not found" });
+      return true;
+    }
+    res.writeHead(200, {
+      "Content-Type": "application/octet-stream",
+      "Content-Length": String(pcm.length),
+      "X-Sample-Rate": String(CYD_AUDIO_SAMPLE_RATE),
+      "Cache-Control": "no-store",
+      ...corsHeaders(req),
+    });
+    res.end(pcm);
+    return true;
+  }
+
+  if (method === "POST" && pathname === "/api/cyd/action") {
+    // Allow either valid Bearer token OR local loopback HUD clicks!
+    if (!isAuthorizedBearer(req, ctx.authToken) && !isLoopbackAdminRequest(req)) {
+      sendJson(req, res, 401, { error: "Unauthorized" });
+      return true;
+    }
+    const body = await readJsonBody(req);
+    if (!body || typeof body.actionId !== "string" || !body.actionId.trim()) {
+      sendJson(req, res, 400, { error: "Required: non-empty 'actionId'" });
+      return true;
+    }
+    const actionPayload =
+      body.payload && typeof body.payload === "object" && !Array.isArray(body.payload)
+        ? (body.payload as Record<string, unknown>)
+        : typeof body.payload === "string" && body.payload.trim()
+          ? { text: body.payload.trim().slice(0, 64) }
+          : undefined;
+    const result = await ctx.cyd.handleAction({
+      ...(typeof body.mac === "string" ? { mac: body.mac } : {}),
+      surfaceId: typeof body.surfaceId === "string" ? body.surfaceId : "unknown",
+      actionId: body.actionId,
+      ...(actionPayload ? { payload: actionPayload } : {}),
+    });
+    sendJson(req, res, 200, result);
+    return true;
+  }
+
+  // --- Local Admin / HUD Endpoints (Loopback-only) ---
+  if (!isLoopbackAdminRequest(req)) {
+    sendJson(req, res, 403, { error: "Forbidden: CYD commander admin is local loopback only" });
+    return true;
+  }
+
+  if (method === "GET" && pathname === "/api/cyd/status") {
+    sendJson(req, res, 200, { ok: true, ...ctx.cyd.getStatus() });
+    return true;
+  }
+
+  if (method === "POST" && (pathname === "/api/cyd/a2ui" || pathname === "/api/cyd/speak" || pathname === "/api/cyd/settings")) {
+    if (!isJsonContentType(req)) {
+      sendJson(req, res, 415, { error: "Content-Type must be application/json" });
+      return true;
+    }
+    const body = await readJsonBody(req);
+    if (!body) {
+      sendJson(req, res, 400, { error: "Invalid JSON body" });
+      return true;
+    }
+
+    if (pathname === "/api/cyd/a2ui") {
+      if (body.clear === true) {
+        ctx.cyd.clearCustomSurface(null);
+        sendJson(req, res, 200, { ok: true, cleared: true, status: ctx.cyd.getStatus() });
+        return true;
+      }
+      const { surface, waitForAction } = ctx.cyd.pushCustomSurface(
+        body as unknown as A2uiSurfaceInput & { ttlMs?: number; chime?: CydChimeKind },
+      );
+      if (typeof body.speak === "string" && body.speak.trim()) {
+        void ctx.cyd.speak(body.speak).catch(() => {});
+      }
+      if (body.waitForAction === true) {
+        const action = await waitForAction;
+        sendJson(req, res, 200, { ok: true, surface, action });
+        return true;
+      }
+      sendJson(req, res, 200, { ok: true, surface });
+      return true;
+    }
+
+    if (pathname === "/api/cyd/speak") {
+      const chime = typeof body.chime === "string" ? (body.chime as CydChimeKind) : undefined;
+      if (typeof body.text === "string" && body.text.trim()) {
+        const resSpeak = await ctx.cyd.speak(body.text, chime);
+        sendJson(req, res, 200, { ok: true, ...resSpeak });
+        return true;
+      }
+      if (chime && chime !== "none") {
+        ctx.cyd.triggerChime(chime);
+        sendJson(req, res, 200, { ok: true, chime, status: ctx.cyd.getStatus() });
+        return true;
+      }
+      const resSpeak = await ctx.cyd.speak(undefined, "chime");
+      sendJson(req, res, 200, { ok: true, ...resSpeak });
+      return true;
+    }
+
+    ctx.cyd.updateSettings({
+      ...(typeof body.voiceEnabled === "boolean" ? { voiceEnabled: body.voiceEnabled } : {}),
+      ...(typeof body.chimesEnabled === "boolean" ? { chimesEnabled: body.chimesEnabled } : {}),
+      ...(typeof body.muted === "boolean" ? { muted: body.muted } : {}),
+      ...(body.view === "face" || body.view === "overview" ? { view: body.view } : {}),
+    });
+    sendJson(req, res, 200, { ok: true, status: ctx.cyd.getStatus() });
+    return true;
+  }
+
+  return false;
+}

@@ -5,9 +5,10 @@ import { homedir, networkInterfaces } from "node:os";
 import { dirname, join } from "node:path";
 import { SerialPort } from "serialport";
 import {
-  listEspressifUsbPorts,
+  listFlashableUsbPorts,
   normalizeMacSerialPath,
   type SerialPortInfoLike,
+  type UsbChipKind,
 } from "./portDiscovery.js";
 import {
   normalizeMac,
@@ -71,6 +72,7 @@ export interface UsbBoardPort {
   mac?: string;
   displayName?: string;
   boardKind?: UsbBoardKind;
+  usbChip?: UsbChipKind;
 }
 
 export interface UsbProvisionResult {
@@ -381,12 +383,13 @@ export class NetworkAdminService {
       ];
     }
     const normalizedConductor = normalizeMacSerialPath(activeConductorPort);
-    const boards = await listEspressifUsbPorts(this.listSerialPorts);
+    const boards = await listFlashableUsbPorts(this.listSerialPorts);
     return boards
       .map((b) => ({
         path: b.path,
         serialNumber: b.serialNumber,
         isConductor: b.path === normalizedConductor,
+        ...(b.usbChip !== "espressif" ? { usbChip: b.usbChip } : {}),
       }))
       .sort((a, b) => Number(b.isConductor) - Number(a.isConductor) || a.path.localeCompare(b.path));
   }

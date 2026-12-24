@@ -139,6 +139,7 @@ export function handlePostFlashAutoEnroll(
   info: { mac: string; env: FlashTargetEnv; port: string },
   timers: Set<ReturnType<typeof setTimeout>>,
 ): void {
+  if (info.env === "cyd_28_commander") return;
   const norm = normalizeMac(info.mac);
   if (!norm) return;
   const kind: RosterNodeKind = info.env === "heltec_v4_super" ? "super" : "face";

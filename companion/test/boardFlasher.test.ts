@@ -148,7 +148,11 @@ describe("Phase 21: One-Click USB Firmware Flasher", () => {
     };
     expect(stJson.ok).toBe(true);
     expect(stJson.pioAvailable).toBe(true);
-    expect(stJson.targets.map((t) => t.env)).toEqual(["esp32c3_oled", "heltec_v4_super"]);
+    expect(stJson.targets.map((t) => t.env)).toEqual([
+      "esp32c3_oled",
+      "heltec_v4_super",
+      "cyd_28_commander",
+    ]);
     expect(stJson.job.status).toBe("idle");
     expect(JSON.stringify(stJson)).not.toContain("/usr/bin/fake-pio");
 

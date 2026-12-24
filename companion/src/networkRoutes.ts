@@ -87,10 +87,11 @@ export function enrichUsbBoards(
         };
       }
     }
+    const isUartCyd = u.usbChip === "ch340" || u.usbChip === "cp2102";
     return {
       ...u,
       ...(mac ? { mac } : {}),
-      displayName: `USB Board (${shortUsb})`,
+      displayName: isUartCyd ? `CYD / USB-UART (${shortUsb})` : `USB Board (${shortUsb})`,
       boardKind: "usb" as const,
     };
   });

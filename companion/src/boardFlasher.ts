@@ -10,6 +10,7 @@ import { normalizeMacSerialPath } from "./portDiscovery.js";
 export const FLASH_TARGETS = [
   { env: "esp32c3_oled", label: '0.42" ESP32-C3 Swarm Face' },
   { env: "heltec_v4_super", label: "Heltec V4.3 Super-Node" },
+  { env: "cyd_28_commander", label: '2.8" CYD Color Touch Commander' },
 ] as const;
 
 export type FlashTargetEnv = (typeof FLASH_TARGETS)[number]["env"];

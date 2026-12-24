@@ -5,6 +5,7 @@ import { initFlashPanel } from "./flash-panel.js";
 import { initMicroMessageBar } from "./message-bar.js";
 import { initQuestionBanner } from "./question-bar.js";
 import { initRosterPanel } from "./roster-panel.js";
+import { initCydPanel } from "./cyd-panel.js";
 import { initMcpPanel } from "./mcp-panel.js";
 import {
   initSnippetPanel,
@@ -369,6 +370,7 @@ function applySnapshot(snap) {
   messageBar.syncBoards(state.boards);
   questionBanner.sync(state.activeQuestion);
   rosterPanel.sync(state.removedNodes);
+  cydPanel.sync(snap.cyd);
 }
 
 function connectWebSocket() {
@@ -418,6 +420,7 @@ function animateLoop(nowMs) {
     lastFrameMs = nowMs;
     const wallNow = Date.now();
     questionBanner.tick(wallNow);
+    cydPanel.draw(wallNow);
     for (const board of state.boards) {
       const node = cardNodes.get(board.mac);
       if (!node || !node.ctx) continue;
@@ -479,6 +482,7 @@ initMcpPanel();
 const messageBar = initMicroMessageBar();
 const questionBanner = initQuestionBanner();
 const rosterPanel = initRosterPanel();
+const cydPanel = initCydPanel();
 
 connectWebSocket();
 fetch("/api/boards")

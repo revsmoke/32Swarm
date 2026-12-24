@@ -251,6 +251,22 @@
 .roster-add-form .roster-add-mac { width: auto; flex: 1 1 220px; min-width: 180px; }
 .roster-add-form .roster-add-kind { width: 150px; flex: 0 0 150px; }
 
+/* CYD 2.8" Mobile Commander Console Bay */
+.cyd-panel { margin-top: 32px; display: flex; flex-direction: column; gap: 14px; }
+.cyd-grid { display: grid; grid-template-columns: minmax(0, 348px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.cyd-preview-col, .cyd-controls-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.cyd-bezel {
+  display: inline-flex; padding: 10px; border-radius: 10px; width: fit-content; max-width: 100%;
+  background: linear-gradient(180deg, #05070c 0%, #0a0f18 100%);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.85), 0 8px 20px -10px rgba(0, 0, 0, 0.75);
+}
+.cyd-canvas { width: 320px; height: 240px; max-width: 100%; border-radius: 4px; display: block; }
+.cyd-touch-actions, .cyd-toggle-row { display: flex; flex-wrap: wrap; gap: 7px; }
+.cyd-commentary { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.cyd-speak-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.cyd-speak-form .cyd-speak-input { width: auto; flex: 1 1 200px; min-width: 160px; }
+
 /* Responsive Layout & Reduced Motion */
 @media (min-width: 640px) {
   .net-box + .net-box { border-top: none; border-left: 1px solid rgba(148, 163, 184, 0.12); }
@@ -273,7 +289,8 @@
   .mcp-add-form #mcp-srv-name, .mcp-add-form .mcp-transport-sel { width: 100%; flex: 1 1 100%; }
   .flash-form .flash-port-sel, .flash-form .flash-env-sel { width: 100%; flex: 1 1 100%; }
   .roster-add-form .roster-add-kind { width: 100%; flex: 1 1 100%; }
-  .board-grid, .super-strip { grid-template-columns: 1fr; }
+  .board-grid, .super-strip, .cyd-grid { grid-template-columns: 1fr; }
+  .cyd-canvas { width: 100%; height: auto; }
 }
 @media (max-width: 420px) {
   .super-oled-canvas { width: 224px; height: 112px; }

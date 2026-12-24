@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { SwarmDemoController } from "../demo.js";
+import type { CydAgentHarness } from "../cydAgentHarness.js";
 import type { NetworkAdminService } from "../networkAdmin.js";
 import { SWARM_MOODS } from "../protocol.js";
 import type { QuestionManager } from "../questionManager.js";
@@ -9,6 +10,7 @@ import type { SwarmStore } from "../store.js";
 import type { SuperBoardSyncTracker } from "../superBoardSync.js";
 import type { SwarmRosterService } from "../swarmRoster.js";
 import { collectSystemDiagnostics } from "./diagnostics.js";
+import { registerSwarmCydTools } from "./swarmMcpCyd.js";
 import { registerSwarmQuestionTools } from "./swarmMcpQuestions.js";
 import { registerSwarmResourcesAndPrompts } from "./swarmMcpResources.js";
 import { registerSwarmRosterTools } from "./swarmMcpRoster.js";
@@ -20,6 +22,7 @@ export interface SwarmMcpDeps {
   networkAdmin: NetworkAdminService;
   questions: QuestionManager;
   roster: SwarmRosterService;
+  cyd: CydAgentHarness;
   superSync: SuperBoardSyncTracker;
   nextTick: () => number;
   repoRoot: string;
@@ -418,6 +421,7 @@ export function createSwarmMcpServer(deps: SwarmMcpDeps): McpServer {
 
   registerSwarmQuestionTools(server, deps);
   registerSwarmRosterTools(server, deps);
+  registerSwarmCydTools(server, deps);
   registerSwarmResourcesAndPrompts(server, deps, getStatusPayload);
   return server;
 }

@@ -14,15 +14,19 @@ You can start with just **one** tiny ESP32-C3 OLED board (or even **zero** board
 
 | Role | Board | Display | Key Pins | PlatformIO Env |
 | :--- | :--- | :--- | :--- | :--- |
-| **Desk Faces** (`#1–#4`) | `0.42"` ESP32-C3 OLED | `72×40` SSD1306 (`0x3C`) | `SDA=GPIO5`, `SCL=GPIO6`, `BOOT=GPIO9`, Blue `LED=GPIO8` | `esp32c3_oled` |
+| **Desk Faces** (`#1–#4+`) | `0.42"` ESP32-C3 OLED | `72×40` SSD1306 (`0x3C`) | `SDA=GPIO5`, `SCL=GPIO6`, `BOOT=GPIO9`, Blue `LED=GPIO8` | `esp32c3_oled` |
 | **Super-Conductor & Pocket LoRa Deck** | Heltec WiFi LoRa 32 **V4.3** (`ESP32-S3R2`) | `0.96"` `128×64` SSD1306 (`0x3C`) | `SDA=17`, `SCL=18`, `RST=21`, `Vext=36`, `PRG=GPIO0`, White `LED=GPIO35`, SX1262 915 MHz + FEM | `heltec_v4_super` |
+| **Mobile AI Commander** | **CYD `2.8"`** (`ESP32-2432S028R`, dual-USB) | `320×240` `ST7789` Color TFT + `XPT2046` Touch | `BL=GPIO21`, `DAC Speaker=GPIO26`, RGB `LED=4/16/17`, `CH340/CP2102` UART | `cyd_28_commander` |
 
 > **The Professor's Golden Rule (Read Twice, Fry Zero Boards):**
 > **NEVER power on a Heltec V4.3 (or any LoRa transmitter) without screwing the 915 MHz antenna onto the connector first!** Transmitting into an open antenna jack can permanently damage the RF power amplifier. Antenna on *first*, USB cable *second*. Easy A+.
+>
+> **CYD Cable Tip:** Many `ESP32-2432S028R` boards omit the 5.1 kΩ USB-C CC resistors, so a direct USB-C ↔ USB-C cable from a MacBook won't even power them up! Use a **USB-A → USB-C (or Micro-USB) data cable** (or a simple USB-A hub) and macOS spots the `CH340`/`CP2102` port instantly.
 
 **Best part about the firmware:** There are no separate "master" and "slave" builds to juggle.
 - Flash **every** ESP32-C3 board with `esp32c3_oled`. Whichever board is plugged into your computer automatically promotes itself to **Conductor**; the rest boot as wireless **Satellites**.
 - Flash **every** Heltec V4.3 board with `heltec_v4_super`. Plug one into USB and it becomes your **Tri-Radio Super-Conductor**; run the other on battery/USB power and it becomes your **Pocket Super-Satellite Command Deck**.
+- Flash any **CYD `2.8"`** board with `cyd_28_commander` (right from the HUD's **Add & Flash Swarm Face (USB)** bay!) to turn it into your full-color touchscreen AI Commander.
 
 **32Swarm Terminology (Quick Cheat Sheet):**
 - **32Swarm** — The whole platform: firmware, Companion Daemon, Mission Control HUD, hooks, and MCP.
@@ -227,13 +231,21 @@ Growing your squad to 6, 8, or more boards — or pulling one off your desk for 
 - **One-Click Remove & Restore:** Click **`×`** on any Swarm Face card (or **Remove** on any `SUPER-SAT`; your active `SUPER-CND` is safely protected from accidental removal). Any bound agent session cleanly shifts to Virtual Overflow instead of disappearing, and removed MACs stay excluded across reboots in `~/.config/swarm-faces/roster.json` (`0600`). If a removed board is still powered nearby, the HUD's **Removed Nodes** tray lights up a teal **`NEARBY`** badge with a one-click **Add to Swarm** button — or type any MAC into the inline **Add by MAC** bar right inside the USB Flasher bay.
 - **REST API & MCP:** Manage the roster programmatically via loopback-only `GET /api/swarm/roster`, `POST /api/swarm/nodes`, and `DELETE /api/swarm/nodes/:mac` (accepts a MAC or `#slot`), or ask an AI agent to call **`swarm_list_roster`**, **`swarm_add_node`**, **`swarm_remove_node`**, or read **`swarm://roster`**.
 
+### CYD 2.8" Mobile AI Commander (A2UI + Voice & Chimes)
+Want a vibrant `320×240` color touchscreen sidekick that doesn't just show eyes — it **speaks briefings aloud** and renders interactive touch cards on the fly?
+- **Autonomous Commander Agent Harness:** Listens to every hook, board mood, alert, and hardware question, turns swarm activity into plain-English commentary, and dynamically renders **`a2ui.org`-inspired** touch surfaces in priority order: active **Hardware Questions** (tap `Yes`/`No`/`Skip` right on the screen!) → custom **MCP/HUD A2UI cards** → live **Alerts** (`ACK Alert`) → full-color **Super Face** / **8-Tile Overview**!
+- **GPIO 26 Chimes & Mac-Rendered Voice:** Plays crisp synthesized audio chimes on `GPIO 26` and streams **8 kHz 8-bit PCM TTS** rendered natively on your Mac (`/usr/bin/say` + `/usr/bin/afconvert`, zero cloud APIs or npm bloat) over Wi-Fi or Tailscale (`GET /api/cyd/sync`, `GET /api/cyd/audio/:id`, `POST /api/cyd/action`).
+- **Automatic ESP-NOW Super Swarm Face Fallback:** Whenever Wi-Fi isn't provisioned or drops out, the CYD seamlessly falls back to ESP-NOW Channel 1 as a giant full-color Super Swarm Face!
+- **One-Click Flash, Provision & HUD Preview:** Mission Control detects `CH340`/`CP2102` CYD boards cleanly (never colliding with your Espressif USB Conductor), flashes `cyd_28_commander` and provisions Wi-Fi/Tailscale credentials over USB, and includes a live **`CYD 2.8" Mobile Commander (A2UI + Audio)`** bay to preview the screen, test chimes/speech, or push A2UI demos.
+- **From AI Agents via MCP:** Call **`swarm_cyd_render_a2ui`** (supports `waitForAction: true` to pause for a touchscreen button tap!), **`swarm_cyd_speak`**, **`swarm_cyd_status`**, or read **`swarm://cyd`**.
+
 ---
 
 ## 5. 32Swarm MCP Server & Built-In MCP Client
 
 32Swarm speaks the latest **Model Context Protocol (MCP)** in **both directions**:
-1. **32Swarm MCP Server** — Let Claude Code, OpenAI Codex, or Antigravity inspect your live boards, run full system diagnostics (`swarm_diagnose_system`), scan 2.4 GHz Wi-Fi, manage your Swarm Roster (`swarm_list_roster` / `swarm_add_node` / `swarm_remove_node`), identify hardware, beam micro-messages, or ask interactive Yes/No & multiple-choice questions (`swarm_ask_question`) straight on your physical OLEDs!
-   - **Streamable HTTP (recommended, localhost-only):** `http://127.0.0.1:4242/mcp` (**16 tools, 8 resources, 3 setup/troubleshooting prompts** — strictly protected against DNS rebinding and external proxy headers).
+1. **32Swarm MCP Server** — Let Claude Code, OpenAI Codex, or Antigravity inspect your live boards, run full system diagnostics (`swarm_diagnose_system`), scan 2.4 GHz Wi-Fi, manage your Swarm Roster (`swarm_list_roster` / `swarm_add_node` / `swarm_remove_node`), render interactive A2UI surfaces & speak aloud on the CYD (`swarm_cyd_render_a2ui` / `swarm_cyd_speak`), identify hardware, beam micro-messages, or ask interactive Yes/No & multiple-choice questions (`swarm_ask_question`) straight on your physical OLEDs!
+   - **Streamable HTTP (recommended, localhost-only):** `http://127.0.0.1:4242/mcp` (**19 tools, 9 resources, 3 setup/troubleshooting prompts** — strictly protected against DNS rebinding and external proxy headers).
    - **Stdio fallback:** `npm --prefix /path/to/32Swarm/companion run mcp:stdio` (proxies cleanly to the running daemon on `:4242` so it never fights over USB Serial!).
 
 **Quick Client Snippets:**
