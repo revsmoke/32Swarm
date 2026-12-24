@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { A2UI_WIDGET_CATALOG } from "../a2uiLibrary.js";
 import { formatActivityLog } from "../httpUtils.js";
 import { collectSystemDiagnostics } from "./diagnostics.js";
 import type { SwarmMcpDeps } from "./swarmMcpServer.js";
@@ -153,6 +154,17 @@ export function registerSwarmResourcesAndPrompts(
     async (uri) => ({
       contents: [
         { uri: uri.href, mimeType: "application/json", text: JSON.stringify(deps.cyd.getStatus(), null, 2) },
+      ],
+    }),
+  );
+
+  server.registerResource(
+    "cyd-a2ui-catalog",
+    "swarm://cyd/a2ui-catalog",
+    { title: "CYD A2UI v0.9 Self-Describing Widget Catalog & Presets", mimeType: "application/json" },
+    async (uri) => ({
+      contents: [
+        { uri: uri.href, mimeType: "application/json", text: JSON.stringify(A2UI_WIDGET_CATALOG, null, 2) },
       ],
     }),
   );

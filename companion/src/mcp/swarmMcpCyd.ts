@@ -5,9 +5,11 @@ import {
   A2UI_BUTTON_STYLES,
   A2UI_LAYOUTS,
   A2UI_TABS,
+  A2UI_THEMES,
   A2UI_WIDGET_KINDS,
   type A2uiSurfaceInput,
 } from "../a2uiCatalog.js";
+import { A2UI_PRESET_IDS, isA2uiPresetId } from "../a2uiLibrary.js";
 import type { CydChimeKind } from "../cydAgentHarness.js";
 import { SWARM_MOODS } from "../protocol.js";
 import type { SwarmMcpDeps } from "./swarmMcpServer.js";
@@ -33,8 +35,10 @@ export function registerSwarmCydTools(server: McpServer, deps: SwarmMcpDeps): vo
         "Pushes a custom a2ui.org-style interactive UI surface (with optional spoken TTS, chime, TTL, and waitForAction touch response) straight to the 2.8\" CYD Color Touch Commander.",
       inputSchema: {
         surfaceId: z.string().min(1).max(24).optional(),
+        presetId: z.enum(A2UI_PRESET_IDS).optional(),
         layout: z.enum(A2UI_LAYOUTS).optional(),
         activeTab: z.enum(A2UI_TABS).optional(),
+        theme: z.enum(A2UI_THEMES).optional(),
         title: z.string().max(24).optional(),
         badge: z.string().max(14).optional(),
         mood: z.enum(SWARM_MOODS).optional(),
@@ -43,6 +47,22 @@ export function registerSwarmCydTools(server: McpServer, deps: SwarmMcpDeps): vo
         subtext: z.string().max(34).optional(),
         body: z.string().max(96).optional(),
         progress: z.number().int().min(-1).max(100).optional(),
+        gauge: z
+          .object({
+            label: z.string().max(12),
+            valueText: z.string().max(10).optional(),
+            pct: z.number().min(0).max(100),
+            accent: z.enum(A2UI_ACCENTS).optional(),
+          })
+          .optional(),
+        sparkline: z
+          .object({
+            label: z.string().max(16),
+            unit: z.string().max(6).optional(),
+            points: z.array(z.number().min(0).max(100)).min(1).max(20),
+            accent: z.enum(A2UI_ACCENTS).optional(),
+          })
+          .optional(),
         metrics: z
           .array(
             z.object({
@@ -60,6 +80,7 @@ export function registerSwarmCydTools(server: McpServer, deps: SwarmMcpDeps): vo
               kind: z.enum(A2UI_WIDGET_KINDS),
               label: z.string().min(1).max(20),
               value: z.union([z.number(), z.boolean()]),
+              options: z.union([z.string().max(40), z.array(z.string().max(8)).max(4)]).optional(),
               disabled: z.boolean().optional(),
               accent: z.enum(A2UI_ACCENTS).optional(),
             }),
@@ -105,12 +126,14 @@ export function registerSwarmCydTools(server: McpServer, deps: SwarmMcpDeps): vo
     },
     async (args) => {
       if (args.clear) {
-        cyd.clearCustomSurface(null);
+        cyd.clearCustomSurface(null, true);
         return okResult({ ok: true, cleared: true });
       }
-      const { surface, waitForAction } = cyd.pushCustomSurface(
-        args as unknown as A2uiSurfaceInput & { ttlMs?: number; chime?: CydChimeKind },
-      );
+      const { surface, waitForAction } = isA2uiPresetId(args.presetId)
+        ? cyd.pushPreset(args.presetId, (args.chime as CydChimeKind | undefined) ?? "done")
+        : cyd.pushCustomSurface(
+            args as unknown as A2uiSurfaceInput & { ttlMs?: number; chime?: CydChimeKind },
+          );
       if (args.speak?.trim()) {
         void cyd.speak(args.speak).catch(() => {});
       }
@@ -169,6 +192,7 @@ export function registerSwarmCydTools(server: McpServer, deps: SwarmMcpDeps): vo
         rssi: z.number(),
         lastSeenMs: z.number(),
         view: z.string(),
+        theme: z.string(),
         muted: z.boolean(),
         voiceEnabled: z.boolean(),
         chimesEnabled: z.boolean(),
@@ -178,6 +202,8 @@ export function registerSwarmCydTools(server: McpServer, deps: SwarmMcpDeps): vo
         audioLen: z.number(),
         speakerGain: z.number(),
         calibrateSeq: z.number(),
+        stackCount: z.number(),
+        stackIndex: z.number(),
         activeSurface: AnyObj,
         commentary: z.array(AnyObj),
         lastAction: AnyObj.nullable(),

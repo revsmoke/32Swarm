@@ -3,6 +3,7 @@
 #include <cstring>
 
 #include "A2uiMicro.h"
+#include "A2uiTelemetry.h"
 #include "A2uiWidgets.h"
 
 using namespace core;
@@ -172,11 +173,91 @@ void test_parse_a2ui_widgets_edge_cases() {
     TEST_ASSERT_FALSE(parseA2uiSyncJson("{\"ok\":true,\"widgets\":[{\"id\":\"broken\"}", bad));
 }
 
+void test_parse_telemetry_gauge_sparkline_theme_stack_and_segmented() {
+    const char* json =
+        "{"
+        "\"ok\":true,\"rev\":55,\"surfaceId\":\"swarm_telemetry\",\"layout\":\"telemetry\","
+        "\"theme\":\"phosphor\",\"stackIndex\":1,\"stackCount\":3,"
+        "\"gauge\":{\"label\":\"LOAD\",\"valueText\":\"72%\",\"pct\":72,\"accent\":\"emerald\"},"
+        "\"sparkline\":{\"label\":\"RSSI\",\"unit\":\"dB\",\"accent\":\"amber\",\"points\":[42,48,55,61,58,64,70]},"
+        "\"widgets\":["
+        "  {\"id\":\"theme\",\"kind\":\"segmented\",\"label\":\"Theme\",\"options\":\"Con|Amb|Grn|Day\",\"value\":2,\"accent\":\"cyan\"}"
+        "]"
+        "}";
+
+    A2uiSurfaceState st;
+    TEST_ASSERT_TRUE(parseA2uiSyncJson(json, st));
+    TEST_ASSERT_TRUE(st.ok);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(A2uiLayout::Telemetry), static_cast<uint8_t>(st.layout));
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(A2uiTheme::Phosphor), static_cast<uint8_t>(st.theme));
+    TEST_ASSERT_EQUAL_UINT8(1u, st.stackIndex);
+    TEST_ASSERT_EQUAL_UINT8(3u, st.stackCount);
+
+    TEST_ASSERT_TRUE(st.gauge.present);
+    TEST_ASSERT_EQUAL_STRING("LOAD", st.gauge.label);
+    TEST_ASSERT_EQUAL_STRING("72%", st.gauge.valueText);
+    TEST_ASSERT_EQUAL_UINT8(72u, st.gauge.pct);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(A2uiAccent::Emerald), static_cast<uint8_t>(st.gauge.accent));
+
+    TEST_ASSERT_EQUAL_UINT8(7u, st.sparkline.count);
+    TEST_ASSERT_EQUAL_STRING("RSSI", st.sparkline.label);
+    TEST_ASSERT_EQUAL_STRING("dB", st.sparkline.unit);
+    TEST_ASSERT_EQUAL_UINT8(42u, st.sparkline.points[0]);
+    TEST_ASSERT_EQUAL_UINT8(70u, st.sparkline.points[6]);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(A2uiAccent::Amber), static_cast<uint8_t>(st.sparkline.accent));
+
+    TEST_ASSERT_EQUAL_UINT8(1u, st.widgetCount);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(A2uiWidgetKind::Segmented), static_cast<uint8_t>(st.widgets[0].kind));
+    TEST_ASSERT_EQUAL_STRING("Con|Amb|Grn|Day", st.widgets[0].options);
+    TEST_ASSERT_EQUAL_UINT8(2u, st.widgets[0].value);
+}
+
+void test_theme_strings_stack_nav_rects_pipe_options_and_segmented_hit() {
+    A2uiTheme th = A2uiTheme::Console;
+    TEST_ASSERT_TRUE(parseA2uiThemeString("console", th));
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(A2uiTheme::Console), static_cast<uint8_t>(th));
+    TEST_ASSERT_TRUE(parseA2uiThemeString("amber", th));
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(A2uiTheme::Amber), static_cast<uint8_t>(th));
+    TEST_ASSERT_TRUE(parseA2uiThemeString("phosphor", th));
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(A2uiTheme::Phosphor), static_cast<uint8_t>(th));
+    TEST_ASSERT_TRUE(parseA2uiThemeString("daylight", th));
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(A2uiTheme::Daylight), static_cast<uint8_t>(th));
+    TEST_ASSERT_FALSE(parseA2uiThemeString("unknown", th));
+
+    TouchRect prev, next;
+    computeA2uiStackNavRects(prev, next);
+    TEST_ASSERT_EQUAL_INT16(6, prev.x);
+    TEST_ASSERT_EQUAL_INT16(25, prev.y);
+    TEST_ASSERT_EQUAL_INT16(68, prev.w);
+    TEST_ASSERT_EQUAL_INT16(21, prev.h);
+    TEST_ASSERT_EQUAL_INT16(246, next.x);
+    TEST_ASSERT_EQUAL_INT16(25, next.y);
+    TEST_ASSERT_EQUAL_INT16(68, next.w);
+    TEST_ASSERT_EQUAL_INT16(21, next.h);
+
+    char opts[4][10] = {};
+    TEST_ASSERT_EQUAL_UINT8(4u, splitPipeOptions("Con|Amb|Grn|Day", opts));
+    TEST_ASSERT_EQUAL_STRING("Con", opts[0]);
+    TEST_ASSERT_EQUAL_STRING("Amb", opts[1]);
+    TEST_ASSERT_EQUAL_STRING("Grn", opts[2]);
+    TEST_ASSERT_EQUAL_STRING("Day", opts[3]);
+
+    // Segmented hit mapping across trackX=122, trackW=182, 4 options (~45.5px each)
+    TEST_ASSERT_EQUAL_UINT8(0u, computeSegmentedOptionIndex(100, 122, 182, 4));
+    TEST_ASSERT_EQUAL_UINT8(0u, computeSegmentedOptionIndex(130, 122, 182, 4));
+    TEST_ASSERT_EQUAL_UINT8(1u, computeSegmentedOptionIndex(175, 122, 182, 4));
+    TEST_ASSERT_EQUAL_UINT8(2u, computeSegmentedOptionIndex(225, 122, 182, 4));
+    TEST_ASSERT_EQUAL_UINT8(3u, computeSegmentedOptionIndex(290, 122, 182, 4));
+    TEST_ASSERT_EQUAL_UINT8(3u, computeSegmentedOptionIndex(318, 122, 182, 4));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_parse_a2ui_feed_widgets_metrics_and_speaker_gain);
     RUN_TEST(test_tab_tile_widget_geometry_and_slider_snapping);
     RUN_TEST(test_single_row_four_buttons_and_tab_bar_redraw_transition);
     RUN_TEST(test_parse_a2ui_widgets_edge_cases);
+    RUN_TEST(test_parse_telemetry_gauge_sparkline_theme_stack_and_segmented);
+    RUN_TEST(test_theme_strings_stack_nav_rects_pipe_options_and_segmented_hit);
     return UNITY_END();
 }

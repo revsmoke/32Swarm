@@ -12,6 +12,7 @@ constexpr size_t MAX_A2UI_BUTTONS = 4;
 constexpr size_t MAX_A2UI_METRICS = 3;
 constexpr size_t MAX_A2UI_WIDGETS = 4;
 constexpr size_t MAX_A2UI_FEED = 5;
+constexpr size_t MAX_A2UI_SPARK_POINTS = 20;
 constexpr size_t A2UI_TAB_COUNT = 4;
 constexpr size_t A2UI_MAX_AUDIO_LEN = 45056;
 constexpr int16_t CYD_SCREEN_W = 320;
@@ -22,7 +23,15 @@ enum class A2uiLayout : uint8_t {
     Card = 1,
     Overview = 2,
     Feed = 3,
-    Widgets = 4
+    Widgets = 4,
+    Telemetry = 5
+};
+
+enum class A2uiTheme : uint8_t {
+    Console = 0,
+    Amber = 1,
+    Phosphor = 2,
+    Daylight = 3
 };
 
 enum class A2uiAccent : uint8_t {
@@ -59,7 +68,8 @@ struct A2uiButton {
 enum class A2uiWidgetKind : uint8_t {
     Toggle = 0,
     Check = 1,
-    Slider = 2
+    Slider = 2,
+    Segmented = 3
 };
 
 struct A2uiMetric {
@@ -72,6 +82,7 @@ struct A2uiWidget {
     char id[24] = "";
     A2uiWidgetKind kind = A2uiWidgetKind::Toggle;
     char label[22] = "";
+    char options[28] = "";
     uint8_t value = 0;
     bool disabled = false;
     A2uiAccent accent = A2uiAccent::Cyan;
@@ -83,12 +94,33 @@ struct A2uiFeedItem {
     A2uiAccent accent = A2uiAccent::Cyan;
 };
 
+struct A2uiGauge {
+    char label[14] = "";
+    char valueText[12] = "";
+    uint8_t pct = 0;
+    bool present = false;
+    A2uiAccent accent = A2uiAccent::Cyan;
+};
+
+struct A2uiSparkline {
+    char label[16] = "";
+    char unit[8] = "";
+    uint8_t points[MAX_A2UI_SPARK_POINTS] = {0};
+    uint8_t count = 0;
+    A2uiAccent accent = A2uiAccent::Cyan;
+};
+
 struct A2uiSurfaceState {
     bool ok = false;
     uint32_t rev = 0;
     char surfaceId[28] = "swarm_face";
     A2uiLayout layout = A2uiLayout::Face;
+    A2uiTheme theme = A2uiTheme::Console;
     char activeTab[12] = "";
+    uint8_t stackIndex = 0;
+    uint8_t stackCount = 0;
+    A2uiGauge gauge;
+    A2uiSparkline sparkline;
     char title[28] = "32SWARM COMMANDER";
     char badge[18] = "";
     SwarmMood mood = SwarmMood::Idle;

@@ -1,4 +1,5 @@
 #include "A2uiMicro.h"
+#include "A2uiTelemetry.h"
 #include "A2uiWidgets.h"
 
 #include <cctype>
@@ -331,7 +332,7 @@ bool parseA2uiSyncJson(const char* body, A2uiSurfaceState& out) {
         if (!ok) { out = A2uiSurfaceState{}; return false; }
         skipWs(p);
         if (*p == ',') { ++p; continue; }
-        if (*p == '}') return true;
+        if (*p == '}') { parseA2uiTelemetryExtras(body, out); return true; }
         out = A2uiSurfaceState{};
         return false;
     }

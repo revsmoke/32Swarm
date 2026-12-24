@@ -1,7 +1,9 @@
 import {
+  A2UI_THEMES,
   compileA2uiSurface,
   moodToAccent,
   type A2uiAccent,
+  type A2uiTheme,
   type CydA2uiSurface,
   type CydButton,
   type CydFeedItem,
@@ -17,6 +19,7 @@ export interface CydSurfaceContext {
   nowMs: number;
   cydMac: string;
   view: CydView;
+  theme: A2uiTheme;
   muted: boolean;
   voiceEnabled: boolean;
   chimesEnabled: boolean;
@@ -30,7 +33,7 @@ export interface CydSurfaceContext {
   inspectedVirtual?: AgentSessionRecord;
   identifiedBoard?: BoardRecord;
   activeQuestion?: QuestionRecord | null;
-  customOverride?: { surface: CydA2uiSurface; expiresAtMs: number } | null;
+  activeStack?: { surface: CydA2uiSurface; index: number; count: number } | null;
   alertBoard?: BoardRecord;
   summary: string;
   latestCommentary?: string;
@@ -87,6 +90,11 @@ function formatFeedItems(events: ActivityEvent[]): CydFeedItem[] {
 }
 
 export function buildCommanderSurface(ctx: CydSurfaceContext): CydA2uiSurface {
+  const surf = buildCommanderSurfaceInner(ctx);
+  return surf.theme ? surf : { ...surf, theme: ctx.theme };
+}
+
+function buildCommanderSurfaceInner(ctx: CydSurfaceContext): CydA2uiSurface {
   const { tiles, onlineBoards, rev, nowMs } = ctx;
   const onlineCount = onlineBoards.length;
   const busyCount = onlineBoards.filter((b) => b.mood === "coding" || b.mood === "thinking").length;
@@ -146,9 +154,16 @@ export function buildCommanderSurface(ctx: CydSurfaceContext): CydA2uiSurface {
     );
   }
 
-  // 2. Custom MCP / HUD A2UI Override Surface
-  if (ctx.customOverride && ctx.customOverride.expiresAtMs > nowMs) {
-    return { ...ctx.customOverride.surface, activeTab: ctx.customOverride.surface.activeTab ?? "", rev };
+  // 2. Custom MCP / HUD A2UI Inbox Stack
+  if (ctx.activeStack) {
+    return {
+      ...ctx.activeStack.surface,
+      activeTab: ctx.activeStack.surface.activeTab ?? "",
+      theme: ctx.activeStack.surface.theme ?? ctx.theme,
+      stackIndex: ctx.activeStack.index,
+      stackCount: ctx.activeStack.count,
+      rev,
+    };
   }
 
   // 3. Active Alert (needs_input / error)
@@ -247,22 +262,24 @@ export function buildCommanderSurface(ctx: CydSurfaceContext): CydA2uiSurface {
   }
 
   if (ctx.view === "widgets") {
+    const themeIdx = Math.max(0, A2UI_THEMES.indexOf(ctx.theme));
     return compileA2uiSurface(
       {
         surfaceId: "swarm_deck",
         layout: "widgets",
         activeTab: "widgets",
+        theme: ctx.theme,
         title: "CONTROL DECK",
         badge: `${ctx.speakerGain}% GAIN`,
         mood: hottest?.mood ?? "idle",
         accent: "cyan",
         headline: "Interactive Controls",
-        subtext: "Tap toggles or slide speaker gain",
+        subtext: "Tap toggles, gain, or theme",
         widgets: [
           { id: "voice", kind: "toggle", label: "Voice Briefings", value: ctx.voiceEnabled ? 1 : 0, accent: "cyan" },
-          { id: "chimes", kind: "toggle", label: "Speaker Chimes", value: ctx.chimesEnabled ? 1 : 0, accent: "emerald" },
           { id: "demo", kind: "toggle", label: "Demo Swarm", value: ctx.demoRunning ? 1 : 0, accent: "indigo" },
           { id: "volume", kind: "slider", label: "Speaker Gain", value: ctx.speakerGain, accent: "amber" },
+          { id: "theme", kind: "segmented", label: "Theme", value: themeIdx, options: "Con|Amb|Grn|Day", accent: "emerald" },
         ],
         buttons: [
           { id: "speak", label: "Brief Me", style: "primary", disabled: speakDisabled },

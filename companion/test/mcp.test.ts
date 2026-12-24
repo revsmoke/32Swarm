@@ -200,6 +200,7 @@ describe("Phase 17: 32Swarm MCP Server (/mcp) & Built-In MCP Client Manager", ()
     const resourcesList = await directClient.listResources();
     expect(resourcesList.resources.map((r) => r.uri).sort()).toEqual([
       "swarm://cyd",
+      "swarm://cyd/a2ui-catalog",
       "swarm://diagnostics",
       "swarm://guides/tailscale-wifi",
       "swarm://logs/recent",
@@ -319,7 +320,7 @@ describe("Phase 17: 32Swarm MCP Server (/mcp) & Built-In MCP Client Manager", ()
     };
     expect(connBody.server.connected).toBe(true);
     expect(connBody.server.tools).toHaveLength(19);
-    expect(connBody.server.resources).toHaveLength(9);
+    expect(connBody.server.resources).toHaveLength(10);
     expect(connBody.server.prompts).toHaveLength(3);
 
     // Run tool via /api/mcp-clients/:id/tools/call WITH sendToBoards -> beams straight to OLEDs!

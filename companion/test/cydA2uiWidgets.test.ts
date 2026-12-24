@@ -139,7 +139,7 @@ describe("Phase 30: A2UI v0.9 Interactive Widgets, 4-Tab Commander & Face Detail
     const deckRes = await harness.handleAction({ mac, surfaceId: "swarm_face", actionId: "tab:widgets" });
     expect(deckRes.sync.layout).toBe("widgets");
     expect(deckRes.sync.activeTab).toBe("widgets");
-    expect(deckRes.sync.widgets?.map((w) => w.id)).toEqual(["voice", "chimes", "demo", "volume"]);
+    expect(deckRes.sync.widgets?.map((w) => w.id)).toEqual(["voice", "demo", "volume", "theme"]);
     expect(deckRes.sync.speakerGain).toBe(55);
 
     // Toggle voice OFF, chimes OFF, demo ON, volume clamped high (99 -> 70) & low (5 -> 25)

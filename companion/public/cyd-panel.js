@@ -41,6 +41,8 @@ export function initCydPanel() {
   const calibrateBtn = document.getElementById("cyd-calibrate-btn");
   const demoBtn = document.getElementById("cyd-demo-a2ui-btn");
   const clearBtn = document.getElementById("cyd-clear-a2ui-btn");
+  const presetRow = document.getElementById("cyd-preset-row");
+  const themeRow = document.getElementById("cyd-theme-row");
   const wifiHintEl = document.getElementById("cyd-wifi-hint");
   const jumpWifiEl = document.getElementById("cyd-jump-wifi");
   const feedbackEl = document.getElementById("cyd-feedback");
@@ -86,9 +88,19 @@ export function initCydPanel() {
     }
     if (rssiMeta) {
       const audioTag = cydStatus.muted ? "Muted" : `Audio #${cydStatus.audioId || 0}`;
+      const inboxTag = cydStatus.stackCount > 0 ? ` · INBOX ${cydStatus.stackCount}` : "";
       rssiMeta.textContent = cydStatus.online
-        ? `${cydStatus.rssi} dBm · ${cydStatus.view.toUpperCase()} · ${audioTag}`
-        : `Preview Ready · ${audioTag}`;
+        ? `${cydStatus.rssi} dBm · ${cydStatus.view.toUpperCase()} · ${audioTag}${inboxTag}`
+        : `Preview Ready · ${audioTag}${inboxTag}`;
+    }
+    if (themeRow) {
+      const activeTheme = cydStatus.theme || "console";
+      for (const btn of themeRow.querySelectorAll("[data-cyd-theme]")) {
+        const match = btn.dataset.cydTheme === activeTheme;
+        btn.setAttribute("aria-pressed", String(match));
+        btn.classList.toggle("btn-primary", match);
+        btn.classList.toggle("btn-ghost", !match);
+      }
     }
     if (voiceBtn) {
       voiceBtn.textContent = cydStatus.voiceEnabled ? "Voice: On" : "Voice: Off";
@@ -261,6 +273,24 @@ export function initCydPanel() {
   clearBtn?.addEventListener("click", () => {
     void postJson("/api/cyd/a2ui", { clear: true })
       .then(() => setFeedback("Cleared custom A2UI override", "ok"))
+      .catch((err) => setFeedback(err.message, "err"));
+  });
+
+  presetRow?.addEventListener("click", (e) => {
+    const btn = e.target instanceof Element ? e.target.closest("[data-cyd-preset]") : null;
+    if (!(btn instanceof HTMLElement) || !btn.dataset.cydPreset) return;
+    const presetId = btn.dataset.cydPreset;
+    void postJson("/api/cyd/preset", { presetId })
+      .then(() => setFeedback(`Pushed A2UI preset "${btn.textContent?.trim() || presetId}"`, "ok"))
+      .catch((err) => setFeedback(err.message, "err"));
+  });
+
+  themeRow?.addEventListener("click", (e) => {
+    const btn = e.target instanceof Element ? e.target.closest("[data-cyd-theme]") : null;
+    if (!(btn instanceof HTMLElement) || !btn.dataset.cydTheme) return;
+    const theme = btn.dataset.cydTheme;
+    void postJson("/api/cyd/settings", { theme })
+      .then(() => setFeedback(`Switched CYD theme to ${theme}`, "ok"))
       .catch((err) => setFeedback(err.message, "err"));
   });
 

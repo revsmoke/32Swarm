@@ -89,8 +89,9 @@ A2uiAccent parseAccentStr(const char* s) {
 }
 
 A2uiWidgetKind parseWidgetKindStr(const char* s) {
-    if (std::strcmp(s, "check") == 0)  return A2uiWidgetKind::Check;
-    if (std::strcmp(s, "slider") == 0) return A2uiWidgetKind::Slider;
+    if (std::strcmp(s, "check") == 0)     return A2uiWidgetKind::Check;
+    if (std::strcmp(s, "slider") == 0)    return A2uiWidgetKind::Slider;
+    if (std::strcmp(s, "segmented") == 0) return A2uiWidgetKind::Segmented;
     return A2uiWidgetKind::Toggle;
 }
 
@@ -150,6 +151,8 @@ bool parseWidgetObj(const char*& p, A2uiWidget& w) {
             else ok = skipVal(p);
         } else if (std::strcmp(k, "label") == 0) {
             ok = parseStr(p, w.label, sizeof(w.label));
+        } else if (std::strcmp(k, "options") == 0) {
+            ok = parseStr(p, w.options, sizeof(w.options));
         } else if (std::strcmp(k, "value") == 0) {
             uint32_t v = 0;
             bool bv = false;

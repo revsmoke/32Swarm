@@ -280,6 +280,7 @@
 }
 .cyd-canvas { width: 320px; height: 240px; max-width: 100%; border-radius: 4px; display: block; cursor: pointer; }
 .cyd-touch-actions, .cyd-toggle-row { display: flex; flex-wrap: wrap; gap: 7px; }
+.cyd-studio-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .cyd-commentary { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .cyd-speak-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .cyd-speak-form .cyd-speak-input { width: auto; flex: 1 1 200px; min-width: 160px; }

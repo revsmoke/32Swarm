@@ -153,6 +153,21 @@
               <button id="cyd-demo-a2ui-btn" type="button" class="btn btn-sm">Push A2UI Demo</button>
               <button id="cyd-clear-a2ui-btn" type="button" class="btn btn-ghost btn-sm">Clear Override</button>
             </div>
+            <div id="cyd-preset-row" class="cyd-studio-row" role="group" aria-label="A2UI Widget Presets">
+              <span class="group-label">Presets</span>
+              <button type="button" class="btn btn-ghost btn-sm" data-cyd-preset="swarm_telemetry">Telemetry</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-cyd-preset="deploy_gate">Deploy Gate</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-cyd-preset="build_radar">Build Radar</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-cyd-preset="agent_approval">Approval</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-cyd-preset="quick_synth">Synth Deck</button>
+            </div>
+            <div id="cyd-theme-row" class="cyd-studio-row" role="group" aria-label="CYD Display Theme">
+              <span class="group-label">Theme</span>
+              <button type="button" class="btn btn-primary btn-sm" data-cyd-theme="console" aria-pressed="true">Console</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-cyd-theme="amber" aria-pressed="false">Amber</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-cyd-theme="phosphor" aria-pressed="false">Phosphor</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-cyd-theme="daylight" aria-pressed="false">Daylight</button>
+            </div>
             <div id="cyd-wifi-hint" class="cyd-wifi-hint">
               <p class="cyd-wifi-hint-text">
                 CYD is not connected over Wi-Fi yet. Moods &amp; chimes mirror over ESP-NOW, while Speak Aloud &amp; A2UI touch sync need Wi-Fi credentials pushed via USB.

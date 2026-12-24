@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { A2uiSurfaceInput } from "./a2uiCatalog.js";
+import { isA2uiTheme, type A2uiSurfaceInput } from "./a2uiCatalog.js";
+import { A2UI_PRESET_IDS, A2UI_WIDGET_CATALOG, isA2uiPresetId } from "./a2uiLibrary.js";
 import type { CydAgentHarness, CydChimeKind } from "./cydAgentHarness.js";
 import { CYD_AUDIO_SAMPLE_RATE } from "./cydTtsAudio.js";
 import { corsHeaders, readJsonBody, sendJson } from "./httpUtils.js";
@@ -113,13 +114,24 @@ export async function handleCydRoute(
     return true;
   }
 
+  if (method === "GET" && pathname === "/api/cyd/catalog") {
+    sendJson(req, res, 200, { ok: true, catalog: A2UI_WIDGET_CATALOG, presets: [...A2UI_PRESET_IDS] });
+    return true;
+  }
+
   if (method === "POST" && pathname === "/api/cyd/calibrate") {
     const calibrateSeq = ctx.cyd.requestTouchCalibration();
     sendJson(req, res, 200, { ok: true, calibrateSeq, online: ctx.cyd.getStatus().online });
     return true;
   }
 
-  if (method === "POST" && (pathname === "/api/cyd/a2ui" || pathname === "/api/cyd/speak" || pathname === "/api/cyd/settings")) {
+  if (
+    method === "POST" &&
+    (pathname === "/api/cyd/a2ui" ||
+      pathname === "/api/cyd/preset" ||
+      pathname === "/api/cyd/speak" ||
+      pathname === "/api/cyd/settings")
+  ) {
     if (!isJsonContentType(req)) {
       sendJson(req, res, 415, { error: "Content-Type must be application/json" });
       return true;
@@ -130,15 +142,27 @@ export async function handleCydRoute(
       return true;
     }
 
+    if (pathname === "/api/cyd/preset") {
+      if (!isA2uiPresetId(body.presetId)) {
+        sendJson(req, res, 400, { error: `Unknown presetId (expected one of: ${A2UI_PRESET_IDS.join(", ")})` });
+        return true;
+      }
+      const { surface } = ctx.cyd.pushPreset(body.presetId);
+      sendJson(req, res, 200, { ok: true, surface, status: ctx.cyd.getStatus() });
+      return true;
+    }
+
     if (pathname === "/api/cyd/a2ui") {
-      if (body.clear === true) {
-        ctx.cyd.clearCustomSurface(null);
+      if (body.clear === true || body.clearAll === true) {
+        ctx.cyd.clearCustomSurface(null, true);
         sendJson(req, res, 200, { ok: true, cleared: true, status: ctx.cyd.getStatus() });
         return true;
       }
-      const { surface, waitForAction } = ctx.cyd.pushCustomSurface(
-        body as unknown as A2uiSurfaceInput & { ttlMs?: number; chime?: CydChimeKind },
-      );
+      const { surface, waitForAction } = isA2uiPresetId(body.presetId)
+        ? ctx.cyd.pushPreset(body.presetId)
+        : ctx.cyd.pushCustomSurface(
+            body as unknown as A2uiSurfaceInput & { ttlMs?: number; chime?: CydChimeKind },
+          );
       if (typeof body.speak === "string" && body.speak.trim()) {
         void ctx.cyd.speak(body.speak).catch(() => {});
       }
@@ -177,6 +201,7 @@ export async function handleCydRoute(
         ? { view: body.view }
         : {}),
       ...(typeof body.speakerGain === "number" ? { speakerGain: body.speakerGain } : {}),
+      ...(isA2uiTheme(body.theme) ? { theme: body.theme } : {}),
     });
     sendJson(req, res, 200, { ok: true, status: ctx.cyd.getStatus() });
     return true;
