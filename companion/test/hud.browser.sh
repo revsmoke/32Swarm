@@ -266,17 +266,14 @@ NET_INIT=$(playwright-cli -s="$SESSION" eval "() => ({
   usbLabels: Array.from(document.querySelectorAll('#net-usb-list .net-usb-item')).map(el => el.textContent?.trim())
 })")
 echo "$NET_INIT"
-echo "$NET_INIT" | grep -q '"panelVisible": true' && echo "$NET_INIT" | grep -q '"ssidSelectVisible": true'
-echo "$NET_INIT" | grep -q '"autoUrl": true' && echo "$NET_INIT" | grep -q '"guardVisible": true'
-echo "$NET_INIT" | grep -q '"refreshText": "Refresh USB Boards"'
-echo "$NET_INIT" | grep -q '"rotateText": "Rotate"'
-echo "$NET_INIT" | grep -q '"usbCheckboxes": 2'
-echo "$NET_INIT" | grep -q 'USB Board (usbmodem11301)'
+echo "$NET_INIT" | grep -q '"panelVisible": true' && echo "$NET_INIT" | grep -q '"ssidSelectVisible": true' && echo "$NET_INIT" | grep -q '"autoUrl": true' && echo "$NET_INIT" | grep -q '"guardVisible": true'
+echo "$NET_INIT" | grep -q '"refreshText": "Refresh USB Boards"' && echo "$NET_INIT" | grep -q '"rotateText": "Rotate"' && echo "$NET_INIT" | grep -q '"usbCheckboxes": 2' && echo "$NET_INIT" | grep -q 'USB Board (usbmodem11301)'
+playwright-cli -s="$SESSION" eval "() => { document.getElementById('net-toggle-funnel')?.click(); }" >/dev/null && sleep 0.35
+FUNNEL_ON=$(playwright-cli -s="$SESSION" eval "() => ({ p: document.getElementById('net-toggle-funnel')?.getAttribute('aria-pressed'), t: document.getElementById('net-toggle-funnel')?.textContent?.trim() })")
+echo "$FUNNEL_ON" | grep -q '"p": "true"' && echo "$FUNNEL_ON" | grep -q '"t": "Turn Off Funnel"'
+playwright-cli -s="$SESSION" eval "() => { document.getElementById('net-toggle-funnel')?.click(); }" >/dev/null && sleep 0.35 && playwright-cli -s="$SESSION" eval "() => document.getElementById('net-toggle-funnel')?.getAttribute('aria-pressed')" | grep -q '"false"'
 
-playwright-cli -s="$SESSION" eval "() => {
-  document.getElementById('net-scan-wifi').click();
-}" >/dev/null
-sleep 0.6
+playwright-cli -s="$SESSION" eval "() => { document.getElementById('net-scan-wifi').click(); }" >/dev/null && sleep 0.6
 SCAN_STATE=$(playwright-cli -s="$SESSION" eval "() => ({
   options: Array.from(document.querySelectorAll('#net-ssid-select option')).map(o => o.value)
 })")

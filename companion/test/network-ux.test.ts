@@ -289,4 +289,104 @@ describe("Phase 19.1 UX Polish: Auto-Managed Bearer Token & Friendly USB Board N
     expect(okJson.ok).toBe(true);
     expect(okJson.warnings).toEqual([]);
   });
+
+  it("toggles Tailscale Funnel ON/OFF via POST /api/network/tailscale/funnel, falls back to reset, blocks proxy requests, and surfaces stderr", async () => {
+    const cfgPath = makeConfigPath();
+    let funnelOn = false;
+    let failOffOnce = true;
+    let failNextWithStderr = "";
+    const calls: Array<{ cmd: string; args: string[] }> = [];
+
+    const admin = new NetworkAdminService({
+      configPath: cfgPath,
+      envAuthToken: "",
+      execCmd: async (cmd, args) => {
+        calls.push({ cmd, args });
+        if (cmd === "tailscale" && args[0] === "status") {
+          return JSON.stringify({
+            BackendState: "Running",
+            Self: { DNSName: "mac.tailnet.ts.net.", TailscaleIPs: ["100.64.1.2"] },
+          });
+        }
+        if (cmd === "tailscale" && args[0] === "funnel" && args[1] === "status") {
+          return funnelOn ? "https://mac.tailnet.ts.net (Funnel on)\n|-- / proxy http://127.0.0.1:4242\n" : "No serve config\n";
+        }
+        if (cmd === "tailscale" && args[0] === "funnel" && args.includes("--bg")) {
+          if (failNextWithStderr) {
+            const err = Object.assign(new Error("Command failed"), { stderr: failNextWithStderr });
+            failNextWithStderr = "";
+            throw err;
+          }
+          funnelOn = true;
+          return "";
+        }
+        if (cmd === "tailscale" && args[0] === "funnel" && args.includes("off")) {
+          if (failOffOnce) {
+            failOffOnce = false;
+            throw new Error("old syntax unsupported");
+          }
+          funnelOn = false;
+          return "";
+        }
+        if (cmd === "tailscale" && args[0] === "funnel" && args[1] === "reset") {
+          funnelOn = false;
+          return "";
+        }
+        return "";
+      },
+    });
+
+    server = createCompanionServer({
+      transport: new MockSwarmTransport({ heartbeatMs: 60000 }),
+      host: "127.0.0.1",
+      port: 0,
+      networkAdmin: admin,
+    });
+    const { url, port } = await server.start();
+
+    // 1. Proxied / non-loopback request is rejected with 403
+    const proxyRes = await fetch(`${url}/api/network/tailscale/funnel`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Forwarded-For": "1.2.3.4" },
+      body: JSON.stringify({ enabled: true }),
+    });
+    expect(proxyRes.status).toBe(403);
+
+    // 2. Enable Funnel -> runs `tailscale funnel --bg --yes <port>` and returns ok: true, funnelActive: true
+    const onRes = await fetch(`${url}/api/network/tailscale/funnel`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: true }),
+    });
+    expect(onRes.status).toBe(200);
+    const onJson = (await onRes.json()) as { ok: boolean; tailscale: { funnelActive: boolean }; message: string };
+    expect(onJson.ok).toBe(true);
+    expect(onJson.tailscale.funnelActive).toBe(true);
+    expect(calls.some((c) => c.cmd === "tailscale" && c.args.join(" ") === `funnel --bg --yes ${port}`)).toBe(true);
+
+    // 3. Disable Funnel -> tries `funnel --https=443 off`, falls back to `funnel reset`, returns funnelActive: false
+    const offRes = await fetch(`${url}/api/network/tailscale/funnel`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: false }),
+    });
+    expect(offRes.status).toBe(200);
+    const offJson = (await offRes.json()) as { ok: boolean; tailscale: { funnelActive: boolean } };
+    expect(offJson.ok).toBe(true);
+    expect(offJson.tailscale.funnelActive).toBe(false);
+    expect(calls.some((c) => c.args.join(" ") === "funnel --https=443 off")).toBe(true);
+    expect(calls.some((c) => c.args.join(" ") === "funnel reset")).toBe(true);
+
+    // 4. CLI stderr error surfaces cleanly as 502 with ok: false and stderr text
+    failNextWithStderr = "Funnel is not enabled on your tailnet. Visit https://login.tailscale.com/f/funnel";
+    const errRes = await fetch(`${url}/api/network/tailscale/funnel`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: true }),
+    });
+    expect(errRes.status).toBe(502);
+    const errJson = (await errRes.json()) as { ok: boolean; message: string };
+    expect(errJson.ok).toBe(false);
+    expect(errJson.message).toContain("Funnel is not enabled on your tailnet");
+  });
 });

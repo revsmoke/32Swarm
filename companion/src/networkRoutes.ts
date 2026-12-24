@@ -127,7 +127,7 @@ export async function handleNetworkRoute(
 
   if (method === "GET" && pathname === "/api/network/status") {
     const [tailscale, rawUsbBoards, wifi] = await Promise.all([
-      ctx.networkAdmin.detectTailscale(),
+      ctx.networkAdmin.detectTailscale(isMock),
       ctx.networkAdmin.detectUsbBoards(transportStatus.port, isMock),
       ctx.networkAdmin.getWifiSummary(),
     ]);
@@ -288,6 +288,39 @@ export async function handleNetworkRoute(
       ok: results.length > 0 && okCount === results.length,
       results,
       warnings,
+    });
+    return true;
+  }
+
+  if (method === "POST" && pathname === "/api/network/tailscale/funnel") {
+    if (!isJsonContentType(req)) {
+      sendJson(req, res, 415, { error: "Content-Type must be application/json" });
+      return true;
+    }
+    const body = await readJsonBody(req);
+    if (!body || typeof body.enabled !== "boolean") {
+      sendJson(req, res, 400, { error: "Required: boolean 'enabled'" });
+      return true;
+    }
+    const result = await ctx.networkAdmin.setTailscaleFunnel(body.enabled, ctx.port, isMock);
+    ctx.logger?.(
+      `[32swarm] [network] tailscale funnel ${body.enabled ? "ON" : "OFF"} -> ${result.ok ? "ok" : result.message}`,
+    );
+    if (result.ok) {
+      ctx.store.recordActivityEvent({
+        kind: "agent",
+        mac: "TAILSCALE",
+        slot: 0,
+        label: "Tailscale",
+        mood: body.enabled ? "done" : "idle",
+        subtext: body.enabled ? "Funnel ON" : "Funnel OFF",
+      });
+    }
+    sendJson(req, res, result.ok ? 200 : 502, {
+      ok: result.ok,
+      tailscale: result.tailscale,
+      message: result.message,
+      command: result.command,
     });
     return true;
   }

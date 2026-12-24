@@ -55,7 +55,7 @@ export function syncCompanionUrlAria(urlInput, touched, forceInvalid = false) {
   linkFieldError(urlInput, showInvalid);
 }
 
-export function renderUrlReachabilityGuard(urlGuardEl, rawUrl, status) {
+export function renderUrlReachabilityGuard(urlGuardEl, rawUrl, status, options = {}) {
   if (!urlGuardEl) return;
   const raw = (rawUrl || "").trim();
   const port = status?.port || 4242;
@@ -64,6 +64,7 @@ export function renderUrlReachabilityGuard(urlGuardEl, rawUrl, status) {
   let kind = "ok";
   let text = "";
   let copyCmd = "";
+  let showEnableFunnel = false;
 
   if (!raw || !isValidCompanionUrl(raw)) {
     kind = "warn";
@@ -75,6 +76,7 @@ export function renderUrlReachabilityGuard(urlGuardEl, rawUrl, status) {
     } else {
       kind = "warn";
       copyCmd = `tailscale funnel --bg ${port}`;
+      showEnableFunnel = Boolean(ts.running && typeof options.onEnableFunnel === "function");
       text = `Tailscale Funnel is OFF. Run: ${copyCmd}`;
     }
   } else if (isLoopbackHost(raw)) {
@@ -101,24 +103,38 @@ export function renderUrlReachabilityGuard(urlGuardEl, rawUrl, status) {
   span.textContent = text;
   frag.appendChild(span);
 
-  if (copyCmd) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "btn btn-ghost btn-sm";
-    btn.dataset.action = "copy-fix-cmd";
-    btn.textContent = "Copy Cmd";
-    btn.addEventListener("click", async () => {
-      try {
-        await navigator.clipboard.writeText(copyCmd);
-        btn.textContent = "Copied!";
-        setTimeout(() => {
-          btn.textContent = "Copy Cmd";
-        }, 1400);
-      } catch {
-        btn.textContent = "Select & Copy";
-      }
-    });
-    frag.appendChild(btn);
+  if (showEnableFunnel || copyCmd) {
+    const actions = document.createElement("div");
+    actions.className = "net-inline-actions";
+    if (showEnableFunnel) {
+      const enableBtn = document.createElement("button");
+      enableBtn.type = "button";
+      enableBtn.className = "btn btn-primary btn-sm";
+      enableBtn.dataset.action = "enable-funnel-guard";
+      enableBtn.textContent = "Turn On Funnel";
+      enableBtn.addEventListener("click", () => options.onEnableFunnel());
+      actions.appendChild(enableBtn);
+    }
+    if (copyCmd) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn btn-ghost btn-sm";
+      btn.dataset.action = "copy-fix-cmd";
+      btn.textContent = "Copy Cmd";
+      btn.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(copyCmd);
+          btn.textContent = "Copied!";
+          setTimeout(() => {
+            btn.textContent = "Copy Cmd";
+          }, 1400);
+        } catch {
+          btn.textContent = "Select & Copy";
+        }
+      });
+      actions.appendChild(btn);
+    }
+    frag.appendChild(actions);
   }
   urlGuardEl.replaceChildren(frag);
 }

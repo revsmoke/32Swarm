@@ -22,6 +22,7 @@ export function initNetworkPanel() {
   const useLanBtn = document.getElementById("net-use-lan");
   const tsBadgeEl = document.getElementById("net-ts-badge");
   const tsDnsEl = document.getElementById("net-ts-dns");
+  const toggleFunnelBtn = document.getElementById("net-toggle-funnel");
   const useTsBtn = document.getElementById("net-use-ts");
   const copyFunnelBtn = document.getElementById("net-copy-funnel");
   const funnelCmdEl = document.getElementById("net-funnel-cmd");
@@ -49,9 +50,57 @@ export function initNetworkPanel() {
   let userSelectedSsid = false;
   let userEditedUrl = false;
   let urlTouched = false;
+  let funnelBusy = false;
 
   const syncUrlAria = (forceInvalid = false) => syncCompanionUrlAria(urlInput, urlTouched, forceInvalid);
-  const updateUrlGuard = () => renderUrlReachabilityGuard(urlGuardEl, urlInput?.value, latestStatus);
+  const updateUrlGuard = () =>
+    renderUrlReachabilityGuard(urlGuardEl, urlInput?.value, latestStatus, {
+      onEnableFunnel: () => void toggleTailscaleFunnel(true),
+    });
+
+  function syncFunnelButton(ts) {
+    if (!toggleFunnelBtn) return;
+    const tsRunning = Boolean(ts?.running && ts?.dnsName);
+    const active = Boolean(ts?.funnelActive);
+    toggleFunnelBtn.disabled = !tsRunning || funnelBusy;
+    toggleFunnelBtn.setAttribute("aria-pressed", String(active));
+    toggleFunnelBtn.classList.toggle("btn-primary", tsRunning && !active);
+    if (!funnelBusy) {
+      toggleFunnelBtn.textContent = active ? "Turn Off Funnel" : "Turn On Funnel";
+    }
+  }
+
+  async function toggleTailscaleFunnel(targetEnabled) {
+    if (funnelBusy) return;
+    funnelBusy = true;
+    if (toggleFunnelBtn) {
+      toggleFunnelBtn.disabled = true;
+      toggleFunnelBtn.textContent = targetEnabled ? "Turning On…" : "Turning Off…";
+    }
+    try {
+      const res = await fetch("/api/network/tailscale/funnel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: Boolean(targetEnabled) }),
+      });
+      const data = await res.json();
+      await refreshStatus();
+      if (data.ok && targetEnabled && !userEditedUrl && data.tailscale?.dnsName) {
+        urlInput.value = `https://${data.tailscale.dnsName}`;
+        syncUrlAria(false);
+      }
+      updateUrlGuard();
+      showFeedback(
+        [data.message || (data.ok ? "Updated Tailscale Funnel" : "Tailscale Funnel failed")],
+        !data.ok,
+      );
+    } catch (err) {
+      showFeedback([err instanceof Error ? err.message : "Tailscale Funnel request failed"], true);
+    } finally {
+      funnelBusy = false;
+      syncFunnelButton(latestStatus?.tailscale);
+    }
+  }
 
   function showFeedback(lines, isError = false) {
     feedbackEl.hidden = false;
@@ -176,6 +225,7 @@ export function initNetworkPanel() {
     tsBadgeEl.classList.toggle("warn", Boolean(tsRunning && !ts.funnelActive));
     tsDnsEl.textContent = tsRunning ? `https://${ts.dnsName}` : "Tailscale not running";
     useTsBtn.disabled = !tsRunning;
+    syncFunnelButton(ts);
     funnelCmdEl.textContent = `tailscale funnel --bg ${port}`;
 
     const cfg = data.config || {};
@@ -327,6 +377,9 @@ export function initNetworkPanel() {
     urlTouched = true;
     syncUrlAria(false);
     updateUrlGuard();
+  });
+  toggleFunnelBtn?.addEventListener("click", () => {
+    void toggleTailscaleFunnel(!Boolean(latestStatus?.tailscale?.funnelActive));
   });
   useTsBtn.addEventListener("click", () => {
     const dns = latestStatus?.tailscale?.dnsName;

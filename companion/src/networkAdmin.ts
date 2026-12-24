@@ -55,13 +55,14 @@ export interface NetworkConfigPatch {
   clearPreferredConductorMac?: boolean;
 }
 
-export interface TailscaleStatus {
-  installed: boolean;
-  running: boolean;
-  dnsName: string;
-  tailnetIp: string;
-  funnelActive: boolean;
-}
+import {
+  detectTailscaleStatus,
+  mockTailscaleStatus,
+  setTailscaleFunnel as setTailscaleFunnelCmd,
+  type TailscaleFunnelResult,
+  type TailscaleStatus,
+} from "./tailscaleFunnel.js";
+export type { TailscaleFunnelResult, TailscaleStatus };
 
 export type UsbBoardKind = "super_conductor" | "super_satellite" | "board" | "usb";
 
@@ -110,9 +111,10 @@ const DEFAULT_CONFIG: StoredNetworkConfig = {
 
 function defaultExecCmd(cmd: string, args: string[], timeoutMs: number): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(cmd, args, { timeout: timeoutMs, encoding: "utf8" }, (err, stdout) => {
-      if (err) reject(err);
-      else resolve(stdout);
+    execFile(cmd, args, { timeout: timeoutMs, encoding: "utf8" }, (err, stdout, stderr) => {
+      if (!err) { resolve(stdout); return; }
+      if (typeof stderr === "string" && stderr.trim()) (err as Error & { stderr?: string }).stderr = stderr;
+      reject(err);
     });
   });
 }
@@ -123,6 +125,8 @@ export class NetworkAdminService {
   private readonly listSerialPorts: () => Promise<SerialPortInfoLike[]>;
   private readonly openTempPort: (path: string) => TempSerialPortLike;
   private readonly execCmd: (cmd: string, args: string[], timeoutMs: number) => Promise<string>;
+  private readonly hasCustomExecCmd: boolean;
+  private mockFunnelActive = false;
   private config: StoredNetworkConfig;
   private readonly espWifiAps = new Map<string, Esp32WifiAp>();
   private lastWifiScanMs = 0;
@@ -140,6 +144,7 @@ export class NetworkAdminService {
     this.openTempPort =
       options.openTempPort ??
       ((path) => new SerialPort({ path, baudRate: 115200, autoOpen: true }) as unknown as TempSerialPortLike);
+    this.hasCustomExecCmd = Boolean(options.execCmd);
     this.execCmd = options.execCmd ?? defaultExecCmd;
     this.config = this.loadConfig();
   }
@@ -348,31 +353,24 @@ export class NetworkAdminService {
     return [...preferred, ...others];
   }
 
-  async detectTailscale(): Promise<TailscaleStatus> {
-    try {
-      const raw = await this.execCmd("tailscale", ["status", "--json"], 1500);
-      const parsed = JSON.parse(raw) as {
-        BackendState?: string;
-        Self?: { DNSName?: string; TailscaleIPs?: string[] };
+  async detectTailscale(isMock = false): Promise<TailscaleStatus> {
+    return isMock && !this.hasCustomExecCmd
+      ? mockTailscaleStatus(this.mockFunnelActive)
+      : detectTailscaleStatus(this.execCmd);
+  }
+
+  async setTailscaleFunnel(enabled: boolean, port: number, isMock = false): Promise<TailscaleFunnelResult> {
+    if (isMock && !this.hasCustomExecCmd) {
+      this.mockFunnelActive = enabled;
+      const tailscale = mockTailscaleStatus(enabled);
+      return {
+        ok: true,
+        tailscale,
+        command: enabled ? `tailscale funnel --bg ${port}` : "tailscale funnel --https=443 off",
+        message: enabled ? `Tailscale Funnel ON (https://${tailscale.dnsName})` : "Tailscale Funnel OFF",
       };
-      const running = parsed.BackendState === "Running";
-      const dnsName = (parsed.Self?.DNSName ?? "").replace(/\.$/, "");
-      const tailnetIp = (parsed.Self?.TailscaleIPs ?? []).find((ip) => !ip.includes(":")) ?? "";
-      let funnelActive = false;
-      if (running) {
-        try {
-          const funnelOut = await this.execCmd("tailscale", ["funnel", "status"], 1500);
-          funnelActive =
-            funnelOut.includes("Funnel on") ||
-            (funnelOut.includes("https://") && !funnelOut.includes("No serve config"));
-        } catch {
-          funnelActive = false;
-        }
-      }
-      return { installed: true, running, dnsName, tailnetIp, funnelActive };
-    } catch {
-      return { installed: false, running: false, dnsName: "", tailnetIp: "", funnelActive: false };
     }
+    return setTailscaleFunnelCmd(this.execCmd, enabled, port);
   }
 
   async detectUsbBoards(activeConductorPort: string, isMock: boolean): Promise<UsbBoardPort[]> {
