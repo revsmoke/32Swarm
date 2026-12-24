@@ -17,6 +17,8 @@ struct SuperRenderStatus {
     bool hasLoraLink = false;
     int lastLoraRssi = 0;
     float lastLoraSnr = 0.0f;
+    bool hasEspNowLink = false;
+    int lastEspNowRssi = 0;
     uint8_t battPct = 255;
     bool identifyActive = false;
     bool microMsgActive = false;

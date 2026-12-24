@@ -129,4 +129,24 @@ size_t formatWifiApJson(char* out, size_t outSize,
 
 size_t formatWifiScanDoneJson(char* out, size_t outSize, uint16_t count);
 
+class SuperPacketDeduper {
+public:
+    static constexpr size_t CAPACITY = 16;
+
+    SuperPacketDeduper() = default;
+
+    bool accept(const uint8_t srcMac[6], uint16_t seq, uint8_t type);
+    void reset();
+
+private:
+    struct Entry {
+        uint8_t srcMac[6] = {0};
+        uint16_t seq = 0;
+        uint8_t type = 0;
+        bool used = false;
+    };
+    Entry ring_[CAPACITY];
+    size_t writeIdx_ = 0;
+};
+
 } // namespace core

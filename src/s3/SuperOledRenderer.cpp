@@ -124,7 +124,7 @@ void SuperOledRenderer::drawConductorDashboard(const core::SuperSessionTable& se
         u8g2_.setFont(u8g2_font_6x10_tf);
         u8g2_.drawStr(66, 28, "SWARM HUB");
         u8g2_.setFont(u8g2_font_5x7_tf);
-        u8g2_.drawStr(66, 40, st.loraReady ? "915MHz ON" : "LORA ERR");
+        u8g2_.drawStr(66, 40, st.loraReady ? "915+NOW ON" : "ESP-NOW ON");
     }
 
     u8g2_.drawHLine(0, 53, heltec::OLED_WIDTH);
@@ -138,8 +138,13 @@ void SuperOledRenderer::drawConductorDashboard(const core::SuperSessionTable& se
         std::snprintf(linkBuf, sizeof(linkBuf), "SAT %ddBm SNR %.1f", st.lastLoraRssi, static_cast<double>(st.lastLoraSnr));
         clipStr(linkBuf, buf, sizeof(buf), maxTickerChars);
         u8g2_.drawStr(0, 62, buf);
+    } else if (st.hasEspNowLink) {
+        char linkBuf[32];
+        std::snprintf(linkBuf, sizeof(linkBuf), "SAT NOW %ddBm", st.lastEspNowRssi);
+        clipStr(linkBuf, buf, sizeof(buf), maxTickerChars);
+        u8g2_.drawStr(0, 62, buf);
     } else {
-        clipStr(st.loraReady ? "915MHz Listening..." : "Check LoRa FEM/SPI", buf, sizeof(buf), maxTickerChars);
+        clipStr(st.loraReady ? "915+NOW Listening..." : "ESP-NOW Listening...", buf, sizeof(buf), maxTickerChars);
         u8g2_.drawStr(0, 62, buf);
     }
     if (page.pageCount > 1u) {
@@ -198,11 +203,25 @@ void SuperOledRenderer::drawSatTopBar(const core::SuperSessionTable& sessions,
 
     char right[20];
     if (st.battPct <= 100) {
-        if (st.hasLoraLink) std::snprintf(right, sizeof(right), "%ddB %u%%", st.lastLoraRssi, static_cast<unsigned>(st.battPct));
-        else std::snprintf(right, sizeof(right), "-- %u%%", static_cast<unsigned>(st.battPct));
+        if (st.hasLoraLink && st.hasEspNowLink) {
+            std::snprintf(right, sizeof(right), "LE %d %u%%", st.lastEspNowRssi, static_cast<unsigned>(st.battPct));
+        } else if (st.hasEspNowLink) {
+            std::snprintf(right, sizeof(right), "EN %d %u%%", st.lastEspNowRssi, static_cast<unsigned>(st.battPct));
+        } else if (st.hasLoraLink) {
+            std::snprintf(right, sizeof(right), "%ddB %u%%", st.lastLoraRssi, static_cast<unsigned>(st.battPct));
+        } else {
+            std::snprintf(right, sizeof(right), "-- %u%%", static_cast<unsigned>(st.battPct));
+        }
     } else {
-        if (st.hasLoraLink) std::snprintf(right, sizeof(right), "%ddB USB", st.lastLoraRssi);
-        else std::snprintf(right, sizeof(right), "915 USB");
+        if (st.hasLoraLink && st.hasEspNowLink) {
+            std::snprintf(right, sizeof(right), "L+E %ddB", st.lastEspNowRssi);
+        } else if (st.hasEspNowLink) {
+            std::snprintf(right, sizeof(right), "NOW %ddB", st.lastEspNowRssi);
+        } else if (st.hasLoraLink) {
+            std::snprintf(right, sizeof(right), "%ddB USB", st.lastLoraRssi);
+        } else {
+            std::snprintf(right, sizeof(right), "915+NOW");
+        }
     }
     u8g2_.drawStr(heltec::OLED_WIDTH - u8g2_.getStrWidth(right), 8, right);
     u8g2_.drawHLine(0, 10, heltec::OLED_WIDTH);
@@ -222,7 +241,7 @@ void SuperOledRenderer::drawSatelliteDeck(const core::SuperSessionTable& session
             u8g2_.setFont(u8g2_font_6x10_tf);
             u8g2_.drawStr(64, 26, "POCKET");
             u8g2_.setFont(u8g2_font_5x7_tf);
-            u8g2_.drawStr(64, 38, st.loraReady ? "915MHz RX" : "LORA ERR");
+            u8g2_.drawStr(64, 38, st.loraReady ? "915+NOW RX" : "ESP-NOW RX");
             u8g2_.drawStr(64, 49, "Waiting...");
         } else {
             drawFace(sel->mood, 2, 14, nowMs);

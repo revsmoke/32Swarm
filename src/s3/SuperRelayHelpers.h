@@ -147,10 +147,30 @@ inline bool isMicroMsgTargetedAtSelf(const char* sid, const uint8_t selfMac[6]) 
     return std::strcmp(sid, selfShort) == 0;
 }
 
-inline void enqueueSessionSyncLora(LoraTxQueue& tx, const uint8_t selfMac[6],
-                                   const char* sid, uint8_t slot, core::SwarmMood mood,
-                                   const char* label, const char* subtext,
-                                   uint8_t battPct, uint16_t battMv) {
+inline void sendDualSuperPrebuilt(LoraTxQueue& loraTx, EspNowBridge& espNow,
+                                  bool allowEspNow, bool reliableEspNow,
+                                  const core::LoraSwarmPacket& pkt) {
+    loraTx.enqueuePrebuilt(pkt);
+    if (allowEspNow) {
+        if (reliableEspNow) espNow.broadcastSuperReliably(pkt);
+        else espNow.broadcastSuperPacket(pkt);
+    }
+}
+
+inline void sendDualSuper(LoraTxQueue& loraTx, EspNowBridge& espNow,
+                          bool allowEspNow, bool reliableEspNow,
+                          core::LoraSwarmPacket pkt, const uint8_t selfMac[6]) {
+    pkt.seq = loraTx.nextSeq();
+    std::memcpy(pkt.srcMac, selfMac, 6);
+    core::finalizeLoraPacket(pkt);
+    sendDualSuperPrebuilt(loraTx, espNow, allowEspNow, reliableEspNow, pkt);
+}
+
+inline void sendDualSessionSync(LoraTxQueue& loraTx, EspNowBridge& espNow,
+                                bool allowEspNow, const uint8_t selfMac[6],
+                                const char* sid, uint8_t slot, core::SwarmMood mood,
+                                const char* label, const char* subtext,
+                                uint8_t battPct, uint16_t battMv) {
     core::LoraSwarmPacket pkt{};
     pkt.type = static_cast<uint8_t>(core::LoraMsgType::SessionSync);
     pkt.slot = slot;
@@ -160,7 +180,7 @@ inline void enqueueSessionSyncLora(LoraTxQueue& tx, const uint8_t selfMac[6],
     core::copyCString(sid, pkt.sid, sizeof(pkt.sid));
     core::copyCString(label, pkt.label, sizeof(pkt.label));
     core::copyCString(subtext, pkt.subtext, sizeof(pkt.subtext));
-    tx.enqueue(pkt, selfMac);
+    sendDualSuper(loraTx, espNow, allowEspNow, false, pkt, selfMac);
 }
 
 } // namespace s3relay

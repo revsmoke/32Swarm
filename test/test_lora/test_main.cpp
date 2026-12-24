@@ -358,6 +358,36 @@ void test_compute_session_page_windows(void) {
     TEST_ASSERT_EQUAL_UINT32(4u, static_cast<uint32_t>(pZeroInterval.visibleCount));
 }
 
+void test_super_packet_deduper_ring_and_reset(void) {
+    const uint8_t macA[6] = {0x90, 0x70, 0x69, 0x84, 0xD9, 0x48};
+    const uint8_t macB[6] = {0x90, 0x70, 0x69, 0x83, 0x77, 0xA8};
+    SuperPacketDeduper d;
+
+    // First arrival from radio #1 accepted, immediate duplicate from radio #2 rejected
+    TEST_ASSERT_TRUE(d.accept(macA, 42, static_cast<uint8_t>(LoraMsgType::SessionSync)));
+    TEST_ASSERT_FALSE(d.accept(macA, 42, static_cast<uint8_t>(LoraMsgType::SessionSync)));
+
+    // Different seq, different type, or different srcMac all accepted
+    TEST_ASSERT_TRUE(d.accept(macA, 43, static_cast<uint8_t>(LoraMsgType::SessionSync)));
+    TEST_ASSERT_TRUE(d.accept(macA, 42, static_cast<uint8_t>(LoraMsgType::SuperIdentify)));
+    TEST_ASSERT_TRUE(d.accept(macB, 42, static_cast<uint8_t>(LoraMsgType::SessionSync)));
+    TEST_ASSERT_FALSE(d.accept(macB, 42, static_cast<uint8_t>(LoraMsgType::SessionSync)));
+
+    // Ring eviction (> 16 entries): oldest entry (macA, seq 42, SessionSync) is evicted cleanly
+    for (uint16_t s = 100; s < 116; ++s) {
+        TEST_ASSERT_TRUE(d.accept(macA, s, static_cast<uint8_t>(LoraMsgType::SessionSync)));
+    }
+    // Latest entry still deduplicated
+    TEST_ASSERT_FALSE(d.accept(macA, 115, static_cast<uint8_t>(LoraMsgType::SessionSync)));
+    // Evicted entry can be accepted again
+    TEST_ASSERT_TRUE(d.accept(macA, 42, static_cast<uint8_t>(LoraMsgType::SessionSync)));
+
+    // reset() clears everything
+    d.reset();
+    TEST_ASSERT_TRUE(d.accept(macA, 115, static_cast<uint8_t>(LoraMsgType::SessionSync)));
+    TEST_ASSERT_TRUE(d.accept(macA, 42, static_cast<uint8_t>(LoraMsgType::SessionSync)));
+}
+
 int main(int argc, char** argv) {
     (void)argc;
     (void)argv;
@@ -375,6 +405,7 @@ int main(int argc, char** argv) {
     RUN_TEST(test_session_table_auto_select_and_ui_navigation);
     RUN_TEST(test_session_table_action_menu_and_empty_ping);
     RUN_TEST(test_compute_session_page_windows);
+    RUN_TEST(test_super_packet_deduper_ring_and_reset);
 
     return UNITY_END();
 }

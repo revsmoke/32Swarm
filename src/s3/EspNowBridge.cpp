@@ -18,16 +18,31 @@ S3EspNowRxFrame gEspNowRing[RX_RING_CAP];
 size_t gEspNowHead = 0;
 size_t gEspNowTail = 0;
 
+S3SuperEspNowRxFrame gSuperEspNowRing[RX_RING_CAP];
+size_t gSuperHead = 0;
+size_t gSuperTail = 0;
+
 void enqueueRx(const uint8_t* data, int len, int8_t rssi) {
-    if (!data || len != static_cast<int>(sizeof(core::SwarmPacket))) return;
-    portENTER_CRITICAL(&gEspNowMux);
-    const size_t next = (gEspNowHead + 1u) % RX_RING_CAP;
-    if (next != gEspNowTail) {
-        std::memcpy(&gEspNowRing[gEspNowHead].packet, data, sizeof(core::SwarmPacket));
-        gEspNowRing[gEspNowHead].rssi = rssi;
-        gEspNowHead = next;
+    if (!data) return;
+    if (len == static_cast<int>(sizeof(core::SwarmPacket))) {
+        portENTER_CRITICAL(&gEspNowMux);
+        const size_t next = (gEspNowHead + 1u) % RX_RING_CAP;
+        if (next != gEspNowTail) {
+            std::memcpy(&gEspNowRing[gEspNowHead].packet, data, sizeof(core::SwarmPacket));
+            gEspNowRing[gEspNowHead].rssi = rssi;
+            gEspNowHead = next;
+        }
+        portEXIT_CRITICAL(&gEspNowMux);
+    } else if (len == static_cast<int>(sizeof(core::LoraSwarmPacket))) {
+        portENTER_CRITICAL(&gEspNowMux);
+        const size_t next = (gSuperHead + 1u) % RX_RING_CAP;
+        if (next != gSuperTail) {
+            std::memcpy(&gSuperEspNowRing[gSuperHead].packet, data, sizeof(core::LoraSwarmPacket));
+            gSuperEspNowRing[gSuperHead].rssi = rssi;
+            gSuperHead = next;
+        }
+        portEXIT_CRITICAL(&gEspNowMux);
     }
-    portEXIT_CRITICAL(&gEspNowMux);
 }
 
 #if defined(ESP_IDF_VERSION_MAJOR) && ESP_IDF_VERSION_MAJOR >= 5
@@ -111,6 +126,33 @@ bool EspNowBridge::popPacket(S3EspNowRxFrame& outFrame) {
     if (gEspNowTail != gEspNowHead) {
         outFrame = gEspNowRing[gEspNowTail];
         gEspNowTail = (gEspNowTail + 1u) % RX_RING_CAP;
+        popped = true;
+    }
+    portEXIT_CRITICAL(&gEspNowMux);
+    return popped;
+}
+
+bool EspNowBridge::broadcastSuperPacket(const core::LoraSwarmPacket& pkt) {
+    if (!ready_) return false;
+    return esp_now_send(core::BROADCAST_MAC,
+                        reinterpret_cast<const uint8_t*>(&pkt),
+                        sizeof(core::LoraSwarmPacket)) == ESP_OK;
+}
+
+bool EspNowBridge::broadcastSuperReliably(const core::LoraSwarmPacket& pkt) {
+    if (!ready_) return false;
+    const bool first = broadcastSuperPacket(pkt);
+    delay(12);
+    const bool second = broadcastSuperPacket(pkt);
+    return first || second;
+}
+
+bool EspNowBridge::popSuperPacket(S3SuperEspNowRxFrame& outFrame) {
+    bool popped = false;
+    portENTER_CRITICAL(&gEspNowMux);
+    if (gSuperTail != gSuperHead) {
+        outFrame = gSuperEspNowRing[gSuperTail];
+        gSuperTail = (gSuperTail + 1u) % RX_RING_CAP;
         popped = true;
     }
     portEXIT_CRITICAL(&gEspNowMux);

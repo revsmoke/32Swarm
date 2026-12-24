@@ -390,4 +390,28 @@ size_t formatWifiScanDoneJson(char* out, size_t outSize, uint16_t count) {
     return (n > 0) ? static_cast<size_t>(n) : 0;
 }
 
+bool SuperPacketDeduper::accept(const uint8_t srcMac[6], uint16_t seq, uint8_t type) {
+    if (!srcMac) return false;
+    for (size_t i = 0; i < CAPACITY; ++i) {
+        if (ring_[i].used && ring_[i].seq == seq && ring_[i].type == type &&
+            macEquals(ring_[i].srcMac, srcMac)) {
+            return false;
+        }
+    }
+    Entry& slot = ring_[writeIdx_];
+    std::memcpy(slot.srcMac, srcMac, 6);
+    slot.seq = seq;
+    slot.type = type;
+    slot.used = true;
+    writeIdx_ = (writeIdx_ + 1u) % CAPACITY;
+    return true;
+}
+
+void SuperPacketDeduper::reset() {
+    for (size_t i = 0; i < CAPACITY; ++i) {
+        ring_[i] = Entry{};
+    }
+    writeIdx_ = 0;
+}
+
 } // namespace core
