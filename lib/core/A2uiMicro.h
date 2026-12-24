@@ -106,6 +106,7 @@ struct CydEspNowSnapshot {
     uint32_t questionRemSec = 0;
     bool muted = false;
     bool hasTraffic = false;
+    char wifiDiag[64] = "";
 };
 
 enum class CydRedrawKind : uint8_t {
@@ -125,5 +126,9 @@ CydRedrawKind computeCydRedrawKind(bool forceFull,
                                    bool animDue);
 
 bool isIdentifySurface(const A2uiSurfaceState& surface);
+
+size_t formatCydWifiDiag(bool hasSsid, bool hasUrl, bool wifiConnected,
+                         int lastHttpCode, uint8_t wifiFailReason,
+                         char* out, size_t outSize);
 
 } // namespace core

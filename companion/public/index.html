@@ -275,16 +275,16 @@
         <div class="net-status-grid">
           <div class="net-box">
             <div class="net-box-head">
-              <span class="group-label">Mac LAN</span>
+              <span class="group-label">Home Wi-Fi (LAN)</span>
               <span id="net-lan-badge" class="role-badge">Checking…</span>
             </div>
             <div id="net-lan-ip" class="mono-meta">Detecting IPv4…</div>
-            <button id="net-use-lan" type="button" class="btn btn-ghost btn-sm">Use LAN URL</button>
+            <button id="net-use-lan" type="button" class="btn btn-ghost btn-sm">Use Home Wi-Fi URL</button>
           </div>
 
           <div class="net-box">
             <div class="net-box-head">
-              <span class="group-label">Tailscale</span>
+              <span class="group-label">Tailscale (Any Wi-Fi)</span>
               <span id="net-ts-badge" class="role-badge">Checking…</span>
             </div>
             <div id="net-ts-dns" class="mono-meta">Detecting tailnet…</div>
@@ -311,10 +311,12 @@
               <span class="group-label">Wi-Fi Password</span>
               <input id="net-pass" class="meta-input" name="pass" type="password" maxlength="64" placeholder="Wi-Fi password" />
             </label>
-            <label class="net-field">
-              <span class="group-label">Companion URL</span>
-              <input id="net-url" class="meta-input" name="url" maxlength="128" placeholder="http://192.168.1.50:4242 or https://mac.ts.net" />
-            </label>
+            <div class="net-field">
+              <label class="group-label" for="net-url">Companion URL</label>
+              <span id="net-url-hint" class="field-hint mono-meta">Auto-filled from your Mac LAN or Tailscale (http:// or https://)</span>
+              <input id="net-url" class="meta-input" name="url" type="url" required pattern="https?://.+" maxlength="128" aria-invalid="false" aria-describedby="net-url-hint" data-error="net-url-error" placeholder="http://192.168.1.50:4242 or https://mac.ts.net" />
+              <div id="net-url-error" class="field-error-msg">Error: Enter a valid http:// or https:// Companion URL (or click Use Home Wi-Fi URL above).</div>
+            </div>
             <label class="net-field">
               <span class="group-label">Remote Bearer Token</span>
               <div class="net-token-row">
@@ -323,6 +325,8 @@
               </div>
             </label>
           </div>
+
+          <div id="net-url-guard" class="net-url-guard" role="status" aria-live="polite" hidden></div>
 
           <div class="net-usb-wrap">
             <span class="group-label">Target USB Boards (C3 · Heltec · CYD)</span>

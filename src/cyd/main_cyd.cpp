@@ -75,12 +75,21 @@ void handleUsbLine(const char* line, uint32_t nowMs) {
         gWifiFailures = 0;
         gEspNowFallbackUntilMs = 0;
         gUsingWifi = gWifi.isConfigured();
-        Serial.println("# Wi-Fi config saved to NVS");
-        gAudio.playChimeByName("done");
-        CydA2uiRenderer::buildOnboardingSurface(
-            gSelfMac, gWifi.isConfigured(), gEspNow.isReady(),
-            gPreviewMood, gMuted, ++gLocalRev, gSurface);
-        gRenderer.render(gTft, gSurface, currentLinkBadge(), -1, nowMs, true);
+        char diag[64];
+        gWifi.formatDiag(diag, sizeof(diag));
+        if (gWifi.isConfigured()) {
+            Serial.println("# Wi-Fi config saved to NVS (ready)");
+            gAudio.playChimeByName("done");
+        } else {
+            Serial.println("# Wi-Fi config incomplete (missing SSID or URL)");
+            gAudio.playChimeByName("alert");
+        }
+        if (!gEspNow.hasReceivedTraffic() || gUsingWifi) {
+            CydA2uiRenderer::buildOnboardingSurface(
+                gSelfMac, gWifi.isConfigured(), gEspNow.isReady(),
+                gPreviewMood, gMuted, ++gLocalRev, diag, gSurface);
+            gRenderer.render(gTft, gSurface, currentLinkBadge(), -1, nowMs, false);
+        }
     } else if (scmd.type == core::SuperDaemonCmdType::WifiScan) {
         gWifi.runWifiScanAndEmit();
         if (!gUsingWifi) gEspNow.restoreChannel(cyd::SWARM_WIFI_CHANNEL);
@@ -125,9 +134,11 @@ void handleButtonAction(uint8_t idx, uint32_t nowMs) {
                 applyWifiSyncSurface(next);
             }
         } else if (!gEspNow.hasReceivedTraffic()) {
+            char diag[64];
+            gWifi.formatDiag(diag, sizeof(diag));
             CydA2uiRenderer::buildOnboardingSurface(
                 gSelfMac, gWifi.isConfigured(), gEspNow.isReady(),
-                gPreviewMood, gMuted, ++gLocalRev, gSurface);
+                gPreviewMood, gMuted, ++gLocalRev, diag, gSurface);
         }
         return;
     }
@@ -148,9 +159,11 @@ void handleButtonAction(uint8_t idx, uint32_t nowMs) {
     if (std::strcmp(btn.id, "local:mood") == 0) {
         gPreviewMood = static_cast<core::SwarmMood>(
             (static_cast<uint8_t>(gPreviewMood) + 1u) % static_cast<uint8_t>(core::SwarmMood::Count));
+        char diag[64];
+        gWifi.formatDiag(diag, sizeof(diag));
         CydA2uiRenderer::buildOnboardingSurface(
             gSelfMac, gWifi.isConfigured(), gEspNow.isReady(),
-            gPreviewMood, gMuted, ++gLocalRev, gSurface);
+            gPreviewMood, gMuted, ++gLocalRev, diag, gSurface);
         return;
     }
 
@@ -160,7 +173,9 @@ void handleButtonAction(uint8_t idx, uint32_t nowMs) {
     }
 
     if (std::strcmp(btn.id, "local:dismiss") == 0) {
-        if (gEspNow.dismissActiveMicroMessage(nowMs, gMuted, gSurface)) {
+        char diag[64];
+        gWifi.formatDiag(diag, sizeof(diag));
+        if (gEspNow.dismissActiveMicroMessage(nowMs, gMuted, diag, gSurface)) {
             gRenderer.render(gTft, gSurface, currentLinkBadge(), -1, nowMs, false);
         }
         return;
@@ -171,9 +186,11 @@ void handleButtonAction(uint8_t idx, uint32_t nowMs) {
         const uint8_t optIdx = static_cast<uint8_t>(btn.id[4] - '0');
         if (gEspNow.answerActiveQuestion(optIdx, nowMs)) {
             gAudio.playChimeByName("done");
+            char diag[64];
+            gWifi.formatDiag(diag, sizeof(diag));
             CydA2uiRenderer::buildOnboardingSurface(
                 gSelfMac, gWifi.isConfigured(), gEspNow.isReady(),
-                core::SwarmMood::Done, gMuted, ++gLocalRev, gSurface);
+                core::SwarmMood::Done, gMuted, ++gLocalRev, diag, gSurface);
             core::copyCString("ANSWER SENT!", gSurface.headline, sizeof(gSurface.headline));
             core::copyCString(btn.label, gSurface.subtext, sizeof(gSurface.subtext));
         }
@@ -215,8 +232,10 @@ void setup() {
                   macStr, gWifi.isConfigured() ? "CFG" : "OFF", espOk ? "OK" : "FAIL");
 
     const uint32_t nowMs = millis();
+    char diag[64];
+    gWifi.formatDiag(diag, sizeof(diag));
     CydA2uiRenderer::buildOnboardingSurface(
-        gSelfMac, gWifi.isConfigured(), espOk, gPreviewMood, gMuted, ++gLocalRev, gSurface);
+        gSelfMac, gWifi.isConfigured(), espOk, gPreviewMood, gMuted, ++gLocalRev, diag, gSurface);
     gRenderer.render(gTft, gSurface, currentLinkBadge(), -1, nowMs, true);
     gAudio.playBoot();
 }
@@ -263,12 +282,21 @@ void loop() {
                 gWifi.disconnect();
                 gEspNow.restoreChannel(cyd::SWARM_WIFI_CHANNEL);
                 Serial.println("# CYD Wi-Fi failed 3x -> ESP-NOW Ch 1 fallback");
+                if (!gEspNow.hasReceivedTraffic()) {
+                    char diag[64];
+                    gWifi.formatDiag(diag, sizeof(diag));
+                    CydA2uiRenderer::buildOnboardingSurface(
+                        gSelfMac, gWifi.isConfigured(), gEspNow.isReady(),
+                        gPreviewMood, gMuted, ++gLocalRev, diag, gSurface);
+                }
             }
         }
     } else {
+        char diag[64];
+        gWifi.formatDiag(diag, sizeof(diag));
         const char* chime = nullptr;
         core::A2uiSurfaceState espSurf;
-        if (gEspNow.pollPackets(nowMs, gMuted, espSurf, chime)) {
+        if (gEspNow.pollPackets(nowMs, gMuted, diag, espSurf, chime)) {
             gSurface = espSurf;
             if (!gEspNow.isIdentifyActive(nowMs)) {
                 gRenderer.render(gTft, gSurface, currentLinkBadge(), gFlashBtnIdx, nowMs, false);

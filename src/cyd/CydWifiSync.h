@@ -18,9 +18,12 @@ public:
     void disconnect();
 
     bool isConfigured() const { return configured_; }
+    bool hasSsid() const { return ssid_[0] != '\0'; }
+    bool hasUrl() const { return url_[0] != '\0'; }
     bool isConnected() const { return connected_; }
     bool isStaActive() const { return staStarted_ || connected_; }
     int rssi() const;
+    void formatDiag(char* out, size_t outSize) const;
 
     PollStatus pollSync(const uint8_t selfMac[6],
                         const char* viewStr,
@@ -42,6 +45,9 @@ private:
     bool configured_ = false;
     bool connected_ = false;
     bool staStarted_ = false;
+    bool hadWifiConnectBeforeFail_ = false;
+    int lastHttpCode_ = 0;
+    uint8_t wifiFailReason_ = 0;
     uint32_t lastPollMs_ = 0;
     uint32_t lastConnectCheckMs_ = 0;
     uint32_t lastConnectTryMs_ = 0;

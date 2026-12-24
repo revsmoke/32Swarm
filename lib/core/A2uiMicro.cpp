@@ -397,6 +397,7 @@ bool hasCydVisibleChange(const CydEspNowSnapshot& prev, const CydEspNowSnapshot&
     if (prev.hasTraffic != next.hasTraffic) return true;
     if (std::strcmp(prev.label, next.label) != 0) return true;
     if (std::strcmp(prev.subtext, next.subtext) != 0) return true;
+    if (std::strcmp(prev.wifiDiag, next.wifiDiag) != 0) return true;
     if (next.msgActive) {
         if (std::strcmp(prev.msgTitle, next.msgTitle) != 0) return true;
         if (std::strcmp(prev.msgText, next.msgText) != 0) return true;
@@ -426,6 +427,36 @@ CydRedrawKind computeCydRedrawKind(bool forceFull,
 
 bool isIdentifySurface(const A2uiSurfaceState& surface) {
     return std::strcmp(surface.surfaceId, "swarm_identify") == 0;
+}
+
+size_t formatCydWifiDiag(bool hasSsid, bool hasUrl, bool wifiConnected,
+                         int lastHttpCode, uint8_t wifiFailReason,
+                         char* out, size_t outSize) {
+    if (!out || outSize == 0) return 0u;
+    const char* msg = nullptr;
+    if (!hasSsid && !hasUrl) {
+        msg = "Provision Wi-Fi + URL in HUD for A2UI + TTS.";
+    } else if (hasSsid && !hasUrl) {
+        msg = "Wi-Fi saved, but Companion URL is blank in HUD!";
+    } else if (!hasSsid && hasUrl) {
+        msg = "URL saved, but Wi-Fi SSID is blank in HUD!";
+    } else if (!wifiConnected) {
+        if (wifiFailReason == 1u)      msg = "Wi-Fi SSID not found (needs 2.4GHz). Retrying...";
+        else if (wifiFailReason == 2u) msg = "Wi-Fi auth failed (check password). Retrying...";
+        else if (wifiFailReason == 3u) msg = "Wi-Fi timed out. Retrying...";
+        else                           msg = "Connecting Wi-Fi... ESP-NOW Ch 1 active.";
+    } else {
+        if (lastHttpCode == 200)       msg = "Wi-Fi live!";
+        else if (lastHttpCode == 401)  msg = "Wi-Fi OK. Auth 401: re-push USB config.";
+        else if (lastHttpCode == 404)  msg = "Wi-Fi OK. HTTP 404: check URL / Funnel.";
+        else if (lastHttpCode <= 0)    msg = "Wi-Fi OK. Mac unreachable: check --lan / Funnel.";
+        else {
+            const int n = std::snprintf(out, outSize, "Wi-Fi OK. HTTP %d (retrying...)", lastHttpCode);
+            return (n > 0) ? static_cast<size_t>(n) : 0u;
+        }
+    }
+    copyCString(msg, out, outSize);
+    return std::strlen(out);
 }
 
 } // namespace core

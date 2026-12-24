@@ -399,6 +399,7 @@ void CydA2uiRenderer::buildOnboardingSurface(const uint8_t selfMac[6],
                                              core::SwarmMood previewMood,
                                              bool muted,
                                              uint32_t rev,
+                                             const char* wifiDiag,
                                              core::A2uiSurfaceState& out) {
     out = core::A2uiSurfaceState{};
     out.ok = true;
@@ -415,10 +416,14 @@ void CydA2uiRenderer::buildOnboardingSurface(const uint8_t selfMac[6],
     core::macToString(selfMac, macStr, sizeof(macStr));
     std::snprintf(out.headline, sizeof(out.headline), "CYD %s", macStr + 9);
     core::copyCString(macStr, out.subtext, sizeof(out.subtext));
-    core::copyCString(wifiConfigured
-                          ? "Connecting Wi-Fi / Tailscale... ESP-NOW Ch 1 ready."
-                          : "Provision Wi-Fi in HUD or use ESP-NOW!",
-                      out.body, sizeof(out.body));
+    if (wifiDiag && wifiDiag[0] != '\0') {
+        core::copyCString(wifiDiag, out.body, sizeof(out.body));
+    } else {
+        core::copyCString(wifiConfigured
+                              ? "Connecting Wi-Fi... ESP-NOW Ch 1 active."
+                              : "Provision Wi-Fi + URL in HUD for A2UI + TTS.",
+                          out.body, sizeof(out.body));
+    }
 
     out.buttonCount = 3;
     core::copyCString("local:mood", out.buttons[0].id, sizeof(out.buttons[0].id));

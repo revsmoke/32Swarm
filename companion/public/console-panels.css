@@ -123,6 +123,23 @@
 
 .net-token-row { display: flex; gap: 6px; }
 .net-token-row .meta-input { flex: 1; }
+.role-badge.warn { border-color: rgba(245, 158, 11, 0.52); background: rgba(245, 158, 11, 0.16); color: #fde68a; }
+.field-hint { font-size: 12px; color: var(--text-muted); line-height: 1.35; }
+.field-error-msg { display: none; font-size: 12px; line-height: 1.4; color: #fecaca; margin-top: 2px; }
+.net-field :is(input:user-invalid, input.user-invalid-fallback) {
+  border-color: rgba(251, 113, 133, 0.72); background: rgba(76, 13, 28, 0.28);
+}
+.net-field :is(input:user-invalid, input.user-invalid-fallback) + .field-error-msg { display: block; }
+.net-field input:user-valid { border-color: rgba(34, 197, 94, 0.58); }
+.net-url-guard {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 12px; border-radius: 8px; font-family: var(--font-mono); font-size: 12px; line-height: 1.45;
+  background: rgba(10, 14, 22, 0.72); border: 1px solid rgba(148, 163, 184, 0.24); color: var(--text);
+}
+.net-url-guard[hidden] { display: none; }
+.net-url-guard.ok { border-color: rgba(34, 197, 94, 0.44); background: rgba(20, 83, 45, 0.22); color: #bbf7d0; }
+.net-url-guard.warn { border-color: rgba(245, 158, 11, 0.52); background: rgba(120, 53, 15, 0.22); color: #fde68a; }
+.net-url-guard-text { flex: 1 1 260px; }
 .net-usb-wrap { display: flex; flex-direction: column; gap: 7px; }
 .net-usb-list { display: flex; flex-wrap: wrap; gap: 8px; }
 .net-usb-item {

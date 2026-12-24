@@ -83,6 +83,9 @@ void CydWifiSync::saveConfig(const char* ssid, const char* pass, const char* url
         prefs.end();
     }
     configured_ = (ssid_[0] != '\0' && url_[0] != '\0');
+    lastHttpCode_ = 0;
+    wifiFailReason_ = 0;
+    hadWifiConnectBeforeFail_ = false;
     disconnect();
 }
 
@@ -97,6 +100,12 @@ void CydWifiSync::disconnect() {
 
 int CydWifiSync::rssi() const {
     return connected_ ? static_cast<int>(WiFi.RSSI()) : 0;
+}
+
+void CydWifiSync::formatDiag(char* out, size_t outSize) const {
+    const bool showHttpDiag = connected_ || hadWifiConnectBeforeFail_;
+    core::formatCydWifiDiag(hasSsid(), hasUrl(), showHttpDiag,
+                            lastHttpCode_, wifiFailReason_, out, outSize);
 }
 
 CydWifiSync::PollStatus CydWifiSync::pollSync(const uint8_t selfMac[6],
@@ -124,6 +133,12 @@ CydWifiSync::PollStatus CydWifiSync::pollSync(const uint8_t selfMac[6],
         }
         if ((nowMs - lastConnectCheckMs_) >= CONNECT_CHECK_MS) {
             lastConnectCheckMs_ = nowMs;
+            const wl_status_t ws = WiFi.status();
+            if (ws == WL_NO_SSID_AVAIL) wifiFailReason_ = 1u;
+            else if (ws == WL_CONNECT_FAILED) wifiFailReason_ = 2u;
+            else wifiFailReason_ = 3u;
+            hadWifiConnectBeforeFail_ = false;
+            Serial.printf("# CYD Wi-Fi HTTP=0 status=%d\n", static_cast<int>(ws));
             if ((nowMs - lastConnectTryMs_) >= RECONNECT_RETRY_MS) {
                 lastConnectTryMs_ = nowMs;
                 WiFi.begin(ssid_, pass_);
@@ -135,6 +150,7 @@ CydWifiSync::PollStatus CydWifiSync::pollSync(const uint8_t selfMac[6],
 
     const bool justConnected = !connected_;
     connected_ = true;
+    wifiFailReason_ = 0u;
     if (!forceImmediate && !justConnected && (nowMs - lastPollMs_) < POLL_INTERVAL_MS) {
         return PollStatus::Idle;
     }
@@ -152,20 +168,29 @@ CydWifiSync::PollStatus CydWifiSync::pollSync(const uint8_t selfMac[6],
     HTTPClient http;
     WiFiClient plain;
     WiFiClientSecure tls;
-    if (!beginHttp(http, plain, tls, fullUrl)) return PollStatus::Failed;
+    if (!beginHttp(http, plain, tls, fullUrl)) {
+        hadWifiConnectBeforeFail_ = true;
+        lastHttpCode_ = -1;
+        Serial.printf("# CYD Wi-Fi HTTP=-1 status=%d\n", static_cast<int>(WiFi.status()));
+        return PollStatus::Failed;
+    }
     http.setTimeout(HTTP_TIMEOUT_MS);
     attachAuthHeader(http, token_);
 
     const int code = http.GET();
+    hadWifiConnectBeforeFail_ = true;
+    lastHttpCode_ = code;
     if (code == 200) {
         String payload = http.getString();
         http.end();
         if (core::parseA2uiSyncJson(payload.c_str(), out) && out.ok) {
             return PollStatus::Ok;
         }
+        Serial.printf("# CYD Wi-Fi HTTP=200(bad_json) status=%d\n", static_cast<int>(WiFi.status()));
         return PollStatus::Failed;
     }
     http.end();
+    Serial.printf("# CYD Wi-Fi HTTP=%d status=%d\n", code, static_cast<int>(WiFi.status()));
     return PollStatus::Failed;
 }
 

@@ -48,6 +48,15 @@ function isJsonContentType(req: IncomingMessage): boolean {
   return typeof ct === "string" && ct.trim().toLowerCase().startsWith("application/json");
 }
 
+function isLoopbackUrl(rawUrl: string): boolean {
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase();
+    return host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
+  } catch {
+    return false;
+  }
+}
+
 function serialNumberToMac(serialNumber: string): string | null {
   const direct = normalizeMac(serialNumber);
   if (direct) return direct;
@@ -251,9 +260,34 @@ export async function handleNetworkRoute(
       subtext: clear ? "Wi-Fi cleared" : "Wi-Fi pushed",
     });
 
+    const warnings: string[] = [];
+    if (!clear) {
+      const cfg = ctx.networkAdmin.toPublicConfig();
+      if (!cfg.ssid) {
+        warnings.push("Wi-Fi SSID is blank — boards need an SSID to join Wi-Fi.");
+      }
+      if (!cfg.url || !/^https?:\/\//i.test(cfg.url)) {
+        warnings.push(
+          "Companion URL is blank or invalid — boards need an http:// or https:// URL to reach this Mac.",
+        );
+      } else if (/\.ts\.net\b/i.test(cfg.url) && !isMock) {
+        const ts = await ctx.networkAdmin.detectTailscale();
+        if (!ts.funnelActive) {
+          warnings.push(
+            `Tailscale Funnel is OFF — run tailscale funnel --bg ${ctx.port} so boards can reach this HTTPS URL.`,
+          );
+        }
+      } else if (/^http:\/\//i.test(cfg.url) && !isLoopbackUrl(cfg.url) && !ctx.allowLan) {
+        warnings.push(
+          "Mac LAN access is OFF (localhost-only) — restart daemon with --lan so home Wi-Fi boards can connect.",
+        );
+      }
+    }
+
     sendJson(req, res, 200, {
       ok: results.length > 0 && okCount === results.length,
       results,
+      warnings,
     });
     return true;
   }

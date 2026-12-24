@@ -260,6 +260,54 @@ void test_cyd_persisted_snapshot_detects_expiry_countdown_and_mute() {
     TEST_ASSERT_FALSE(hasCydVisibleChange(lastSnap, after));
 }
 
+void test_format_cyd_wifi_diag_all_states_and_diff() {
+    char buf[80];
+
+    formatCydWifiDiag(false, false, false, 0, 0, buf, sizeof(buf));
+    TEST_ASSERT_EQUAL_STRING("Provision Wi-Fi + URL in HUD for A2UI + TTS.", buf);
+
+    formatCydWifiDiag(true, false, false, 0, 0, buf, sizeof(buf));
+    TEST_ASSERT_EQUAL_STRING("Wi-Fi saved, but Companion URL is blank in HUD!", buf);
+
+    formatCydWifiDiag(false, true, false, 0, 0, buf, sizeof(buf));
+    TEST_ASSERT_EQUAL_STRING("URL saved, but Wi-Fi SSID is blank in HUD!", buf);
+
+    formatCydWifiDiag(true, true, false, 0, 1, buf, sizeof(buf));
+    TEST_ASSERT_EQUAL_STRING("Wi-Fi SSID not found (needs 2.4GHz). Retrying...", buf);
+
+    formatCydWifiDiag(true, true, false, 0, 2, buf, sizeof(buf));
+    TEST_ASSERT_EQUAL_STRING("Wi-Fi auth failed (check password). Retrying...", buf);
+
+    formatCydWifiDiag(true, true, false, 0, 3, buf, sizeof(buf));
+    TEST_ASSERT_EQUAL_STRING("Wi-Fi timed out. Retrying...", buf);
+
+    formatCydWifiDiag(true, true, false, 0, 0, buf, sizeof(buf));
+    TEST_ASSERT_EQUAL_STRING("Connecting Wi-Fi... ESP-NOW Ch 1 active.", buf);
+
+    formatCydWifiDiag(true, true, true, 200, 0, buf, sizeof(buf));
+    TEST_ASSERT_EQUAL_STRING("Wi-Fi live!", buf);
+
+    formatCydWifiDiag(true, true, true, 401, 0, buf, sizeof(buf));
+    TEST_ASSERT_EQUAL_STRING("Wi-Fi OK. Auth 401: re-push USB config.", buf);
+
+    formatCydWifiDiag(true, true, true, 404, 0, buf, sizeof(buf));
+    TEST_ASSERT_EQUAL_STRING("Wi-Fi OK. HTTP 404: check URL / Funnel.", buf);
+
+    formatCydWifiDiag(true, true, true, -1, 0, buf, sizeof(buf));
+    TEST_ASSERT_EQUAL_STRING("Wi-Fi OK. Mac unreachable: check --lan / Funnel.", buf);
+
+    formatCydWifiDiag(true, true, true, 502, 0, buf, sizeof(buf));
+    TEST_ASSERT_EQUAL_STRING("Wi-Fi OK. HTTP 502 (retrying...)", buf);
+
+    // Changing wifiDiag triggers a visible update; unchanged wifiDiag does not
+    CydEspNowSnapshot a;
+    copyCString("Provision Wi-Fi + URL in HUD for A2UI + TTS.", a.wifiDiag, sizeof(a.wifiDiag));
+    CydEspNowSnapshot b = a;
+    TEST_ASSERT_FALSE(hasCydVisibleChange(a, b));
+    copyCString("Wi-Fi saved, but Companion URL is blank in HUD!", b.wifiDiag, sizeof(b.wifiDiag));
+    TEST_ASSERT_TRUE(hasCydVisibleChange(a, b));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_parse_full_a2ui_face_sync_json);
@@ -269,5 +317,6 @@ int main() {
     RUN_TEST(test_cyd_visible_change_diff_ignores_beacons);
     RUN_TEST(test_cyd_redraw_kind_and_identify_surface);
     RUN_TEST(test_cyd_persisted_snapshot_detects_expiry_countdown_and_mute);
+    RUN_TEST(test_format_cyd_wifi_diag_all_states_and_diff);
     return UNITY_END();
 }

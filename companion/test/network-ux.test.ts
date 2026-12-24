@@ -229,4 +229,64 @@ describe("Phase 19.1 UX Polish: Auto-Managed Bearer Token & Friendly USB Board N
     });
     expect(byPath.get("/dev/cu.usbmodem104")?.mac).toBeUndefined();
   });
+
+  it("returns actionable warnings on POST /api/network/push for blank SSID/URL and localhost-only LAN URLs, and [] when valid + allowLan", async () => {
+    const cfgPath = makeConfigPath();
+    const admin = new NetworkAdminService({ configPath: cfgPath, envAuthToken: "" });
+    server = createCompanionServer({
+      transport: new MockSwarmTransport({ heartbeatMs: 60000 }),
+      host: "127.0.0.1",
+      port: 0,
+      allowLan: false,
+      networkAdmin: admin,
+    });
+    const { url } = await server.start();
+
+    // 1. Blank SSID + blank URL -> both warnings returned (still 200 OK for backwards compatibility)
+    const blankRes = await fetch(`${url}/api/network/push`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ports: ["/dev/cu.usbmodem11301"] }),
+    });
+    expect(blankRes.status).toBe(200);
+    const blankJson = (await blankRes.json()) as { ok: boolean; warnings: string[] };
+    expect(blankJson.ok).toBe(true);
+    expect(blankJson.warnings).toEqual([
+      "Wi-Fi SSID is blank — boards need an SSID to join Wi-Fi.",
+      "Companion URL is blank or invalid — boards need an http:// or https:// URL to reach this Mac.",
+    ]);
+
+    // 2. Valid SSID + LAN URL while allowLan: false -> LAN-off warning returned
+    admin.saveConfig({ ssid: "Home-2.4G", url: "http://192.168.1.50:4242" });
+    const lanOffRes = await fetch(`${url}/api/network/push`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ports: ["/dev/cu.usbmodem11301"] }),
+    });
+    expect(lanOffRes.status).toBe(200);
+    const lanOffJson = (await lanOffRes.json()) as { ok: boolean; warnings: string[] };
+    expect(lanOffJson.warnings).toEqual([
+      "Mac LAN access is OFF (localhost-only) — restart daemon with --lan so home Wi-Fi boards can connect.",
+    ]);
+
+    // 3. Same valid SSID + LAN URL with allowLan: true -> zero warnings!
+    await server.close();
+    server = createCompanionServer({
+      transport: new MockSwarmTransport({ heartbeatMs: 60000 }),
+      host: "127.0.0.1",
+      port: 0,
+      allowLan: true,
+      networkAdmin: admin,
+    });
+    const { url: lanUrl } = await server.start();
+    const okRes = await fetch(`${lanUrl}/api/network/push`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ports: ["/dev/cu.usbmodem11301"] }),
+    });
+    expect(okRes.status).toBe(200);
+    const okJson = (await okRes.json()) as { ok: boolean; warnings: string[] };
+    expect(okJson.ok).toBe(true);
+    expect(okJson.warnings).toEqual([]);
+  });
 });

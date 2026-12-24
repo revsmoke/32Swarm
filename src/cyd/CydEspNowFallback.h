@@ -13,14 +13,15 @@ public:
     bool restoreChannel(uint8_t wifiChannel);
     bool isReady() const { return ready_; }
 
-    bool pollPackets(uint32_t nowMs, bool muted,
+    bool pollPackets(uint32_t nowMs, bool muted, const char* wifiDiag,
                      core::A2uiSurfaceState& outSurface,
                      const char*& outChime);
 
     void sendHelloIfDue(uint32_t nowMs);
     bool answerActiveQuestion(uint8_t optionIndex, uint32_t nowMs);
     bool cancelActiveQuestion(uint32_t nowMs);
-    bool dismissActiveMicroMessage(uint32_t nowMs, bool muted, core::A2uiSurfaceState& outSurface);
+    bool dismissActiveMicroMessage(uint32_t nowMs, bool muted, const char* wifiDiag,
+                                   core::A2uiSurfaceState& outSurface);
 
     bool isQuestionActive(uint32_t nowMs) const { return question_.isActive(nowMs); }
     bool isIdentifyActive(uint32_t nowMs) const { return node_.isIdentifyActive(nowMs); }
@@ -28,10 +29,10 @@ public:
     bool hasReceivedTraffic() const { return hasTraffic_; }
 
 private:
-    core::CydEspNowSnapshot makeSnapshot(uint32_t nowMs, bool muted) const;
+    core::CydEspNowSnapshot makeSnapshot(uint32_t nowMs, bool muted, const char* wifiDiag) const;
     bool broadcastPacket(const core::SwarmPacket& pkt);
     void broadcastQuestionReliably(const core::SwarmPacket& pkt);
-    void rebuildSurface(uint32_t nowMs, bool muted, core::A2uiSurfaceState& out);
+    void rebuildSurface(uint32_t nowMs, bool muted, const char* wifiDiag, core::A2uiSurfaceState& out);
 
     bool ready_ = false;
     bool hasTraffic_ = false;

@@ -29,6 +29,7 @@ public:
                                        core::SwarmMood previewMood,
                                        bool muted,
                                        uint32_t rev,
+                                       const char* wifiDiag,
                                        core::A2uiSurfaceState& out);
 
 private:

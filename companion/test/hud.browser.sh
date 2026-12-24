@@ -258,14 +258,16 @@ echo "[hud-e2e] Verifying Wi-Fi & Tailscale Admin panel, 2.4 GHz scan, compatibi
 NET_INIT=$(playwright-cli -s="$SESSION" eval "() => ({
   panelVisible: Boolean(document.getElementById('network-panel')),
   ssidSelectVisible: Boolean(document.getElementById('net-ssid-select')),
+  autoUrl: /^https?:\/\//i.test(document.getElementById('net-url')?.value || ''),
+  guardVisible: !document.getElementById('net-url-guard')?.hidden,
   refreshText: document.getElementById('net-refresh-btn')?.textContent?.trim(),
   rotateText: document.getElementById('net-gen-token')?.textContent?.trim(),
   usbCheckboxes: document.querySelectorAll('#net-usb-list input[type=\"checkbox\"]').length,
   usbLabels: Array.from(document.querySelectorAll('#net-usb-list .net-usb-item')).map(el => el.textContent?.trim())
 })")
 echo "$NET_INIT"
-echo "$NET_INIT" | grep -q '"panelVisible": true'
-echo "$NET_INIT" | grep -q '"ssidSelectVisible": true'
+echo "$NET_INIT" | grep -q '"panelVisible": true' && echo "$NET_INIT" | grep -q '"ssidSelectVisible": true'
+echo "$NET_INIT" | grep -q '"autoUrl": true' && echo "$NET_INIT" | grep -q '"guardVisible": true'
 echo "$NET_INIT" | grep -q '"refreshText": "Refresh USB Boards"'
 echo "$NET_INIT" | grep -q '"rotateText": "Rotate"'
 echo "$NET_INIT" | grep -q '"usbCheckboxes": 2'

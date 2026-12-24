@@ -148,7 +148,7 @@ bool CydEspNowFallback::answerActiveQuestion(uint8_t optionIndex, uint32_t nowMs
     question_.clear(qid);
     broadcastQuestionReliably(core::buildQuestionAnswerPacket(node_.selfMac(), qid, optionIndex, opt));
     ++rev_;
-    lastSnap_ = makeSnapshot(nowMs, lastSnap_.muted);
+    lastSnap_ = makeSnapshot(nowMs, lastSnap_.muted, lastSnap_.wifiDiag);
     hasLastSnap_ = true;
     return true;
 }
@@ -159,23 +159,25 @@ bool CydEspNowFallback::cancelActiveQuestion(uint32_t nowMs) {
     question_.clear(qid);
     broadcastQuestionReliably(core::buildQuestionAnswerPacket(node_.selfMac(), qid, core::QUESTION_CANCEL_INDEX, ""));
     ++rev_;
-    lastSnap_ = makeSnapshot(nowMs, lastSnap_.muted);
+    lastSnap_ = makeSnapshot(nowMs, lastSnap_.muted, lastSnap_.wifiDiag);
     hasLastSnap_ = true;
     return true;
 }
 
 bool CydEspNowFallback::dismissActiveMicroMessage(uint32_t nowMs, bool muted,
+                                                  const char* wifiDiag,
                                                   core::A2uiSurfaceState& outSurface) {
     if (!node_.isMicroMessageActive(nowMs)) return false;
     node_.dismissMicroMessage();
     ++rev_;
-    rebuildSurface(nowMs, muted, outSurface);
-    lastSnap_ = makeSnapshot(nowMs, muted);
+    rebuildSurface(nowMs, muted, wifiDiag, outSurface);
+    lastSnap_ = makeSnapshot(nowMs, muted, wifiDiag);
     hasLastSnap_ = true;
     return true;
 }
 
-core::CydEspNowSnapshot CydEspNowFallback::makeSnapshot(uint32_t nowMs, bool muted) const {
+core::CydEspNowSnapshot CydEspNowFallback::makeSnapshot(uint32_t nowMs, bool muted,
+                                                        const char* wifiDiag) const {
     core::CydEspNowSnapshot s{};
     s.mood = node_.mood();
     core::copyCString(node_.label(), s.label, sizeof(s.label));
@@ -190,10 +192,11 @@ core::CydEspNowSnapshot CydEspNowFallback::makeSnapshot(uint32_t nowMs, bool mut
     s.questionRemSec = s.questionActive ? question_.remainingSeconds(nowMs) : 0u;
     s.muted = muted;
     s.hasTraffic = hasTraffic_;
+    core::copyCString(wifiDiag ? wifiDiag : "", s.wifiDiag, sizeof(s.wifiDiag));
     return s;
 }
 
-bool CydEspNowFallback::pollPackets(uint32_t nowMs, bool muted,
+bool CydEspNowFallback::pollPackets(uint32_t nowMs, bool muted, const char* wifiDiag,
                                     core::A2uiSurfaceState& outSurface,
                                     const char*& outChime) {
     outChime = nullptr;
@@ -227,7 +230,7 @@ bool CydEspNowFallback::pollPackets(uint32_t nowMs, bool muted,
         }
     }
 
-    const core::CydEspNowSnapshot after = makeSnapshot(nowMs, muted);
+    const core::CydEspNowSnapshot after = makeSnapshot(nowMs, muted, wifiDiag);
     if (!prevIdentify && after.identifyActive) {
         outChime = "identify";
     } else if (!outChime && !prevMsg && after.msgActive) {
@@ -240,7 +243,7 @@ bool CydEspNowFallback::pollPackets(uint32_t nowMs, bool muted,
 
     if (hasTraffic_ && (!hasLastSnap_ || core::hasCydVisibleChange(lastSnap_, after))) {
         ++rev_;
-        rebuildSurface(nowMs, muted, outSurface);
+        rebuildSurface(nowMs, muted, wifiDiag, outSurface);
         lastSnap_ = after;
         hasLastSnap_ = true;
         return true;
@@ -248,7 +251,8 @@ bool CydEspNowFallback::pollPackets(uint32_t nowMs, bool muted,
     return false;
 }
 
-void CydEspNowFallback::rebuildSurface(uint32_t nowMs, bool muted, core::A2uiSurfaceState& out) {
+void CydEspNowFallback::rebuildSurface(uint32_t nowMs, bool muted, const char* wifiDiag,
+                                       core::A2uiSurfaceState& out) {
     out = core::A2uiSurfaceState{};
     out.ok = true;
     out.rev = rev_;
@@ -299,8 +303,11 @@ void CydEspNowFallback::rebuildSurface(uint32_t nowMs, bool muted, core::A2uiSur
     out.accent = moodToAccent(node_.mood());
     core::copyCString(node_.label(), out.headline, sizeof(out.headline));
     core::copyCString(node_.subtext(), out.subtext, sizeof(out.subtext));
-    std::snprintf(out.body, sizeof(out.body), "ESP-NOW RSSI %ddBm. Provision Wi-Fi in HUD for A2UI + TTS.",
-                  static_cast<int>(node_.lastConductorRssi()));
+    const char* diag = (wifiDiag && wifiDiag[0] != '\0')
+        ? wifiDiag
+        : "Provision Wi-Fi + URL in HUD for A2UI + TTS.";
+    std::snprintf(out.body, sizeof(out.body), "RSSI %ddBm. %s",
+                  static_cast<int>(node_.lastConductorRssi()), diag);
     out.buttonCount = 2;
     core::copyCString("local:chime", out.buttons[0].id, sizeof(out.buttons[0].id));
     core::copyCString("Chime", out.buttons[0].label, sizeof(out.buttons[0].label));

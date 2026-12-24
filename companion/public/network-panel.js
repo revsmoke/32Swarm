@@ -8,6 +8,12 @@ import {
   populateWifiSelect,
   renderWifiCompatBanner,
 } from "./wifi-selector.js";
+import {
+  isValidCompanionUrl,
+  pickBestAutoUrl,
+  renderUrlReachabilityGuard,
+  syncCompanionUrlAria,
+} from "./network-url-guard.js";
 
 export function initNetworkPanel() {
   const refreshBtn = document.getElementById("net-refresh-btn");
@@ -26,6 +32,7 @@ export function initNetworkPanel() {
   const wifiCompatEl = document.getElementById("net-wifi-compat");
   const passInput = document.getElementById("net-pass");
   const urlInput = document.getElementById("net-url");
+  const urlGuardEl = document.getElementById("net-url-guard");
   const tokenInput = document.getElementById("net-token");
   const genTokenBtn = document.getElementById("net-gen-token");
   const usbListEl = document.getElementById("net-usb-list");
@@ -40,6 +47,11 @@ export function initNetworkPanel() {
   let latestStatus = null;
   let latestWifi = null;
   let userSelectedSsid = false;
+  let userEditedUrl = false;
+  let urlTouched = false;
+
+  const syncUrlAria = (forceInvalid = false) => syncCompanionUrlAria(urlInput, urlTouched, forceInvalid);
+  const updateUrlGuard = () => renderUrlReachabilityGuard(urlGuardEl, urlInput?.value, latestStatus);
 
   function showFeedback(lines, isError = false) {
     feedbackEl.hidden = false;
@@ -151,19 +163,17 @@ export function initNetworkPanel() {
     const port = data.port || 4242;
     const lanIp = Array.isArray(data.lanIps) && data.lanIps.length > 0 ? data.lanIps[0] : "";
 
-    lanBadgeEl.textContent = data.allowLan ? "LAN ON (0.0.0.0)" : "LOCAL (127.0.0.1)";
+    lanBadgeEl.textContent = data.allowLan ? "LAN Ready" : "Local Only (Blocked)";
     lanBadgeEl.classList.toggle("conductor", Boolean(data.allowLan));
+    lanBadgeEl.classList.toggle("warn", !data.allowLan);
     lanIpEl.textContent = lanIp ? `http://${lanIp}:${port}` : "No LAN IPv4 detected";
     useLanBtn.disabled = !lanIp;
 
     const ts = data.tailscale || {};
     const tsRunning = Boolean(ts.running && ts.dnsName);
-    tsBadgeEl.textContent = tsRunning
-      ? ts.funnelActive
-        ? "Connected · Funnel ON"
-        : "Connected"
-      : "Offline";
-    tsBadgeEl.classList.toggle("conductor", tsRunning);
+    tsBadgeEl.textContent = tsRunning ? (ts.funnelActive ? "Funnel Ready" : "Funnel Off") : "Offline";
+    tsBadgeEl.classList.toggle("conductor", Boolean(tsRunning && ts.funnelActive));
+    tsBadgeEl.classList.toggle("warn", Boolean(tsRunning && !ts.funnelActive));
     tsDnsEl.textContent = tsRunning ? `https://${ts.dnsName}` : "Tailscale not running";
     useTsBtn.disabled = !tsRunning;
     funnelCmdEl.textContent = `tailscale funnel --bg ${port}`;
@@ -171,9 +181,12 @@ export function initNetworkPanel() {
     const cfg = data.config || {};
     applyWifiData(data.wifi, cfg.ssid || "");
 
-    if (document.activeElement !== urlInput && !urlInput.value) {
-      urlInput.value = cfg.url || "";
+    if (!userEditedUrl && document.activeElement !== urlInput) {
+      if (cfg.url) urlInput.value = cfg.url;
+      else if (!urlInput.value) urlInput.value = pickBestAutoUrl(data);
     }
+    syncUrlAria(false);
+    updateUrlGuard();
     passInput.placeholder = cfg.hasPassword ? "Saved (leave blank to keep)" : "Wi-Fi password";
     setTokenPlaceholder(Boolean(cfg.hasToken));
     renderUsbList(data.usbBoards || []);
@@ -246,7 +259,7 @@ export function initNetworkPanel() {
     return data.config;
   }
 
-  async function pushToUsb(clear = false) {
+  async function pushToUsb(clear = false, extraLines = []) {
     const ports = getSelectedPorts();
     if (ports.length === 0) {
       showFeedback(["Select at least one USB board first."], true);
@@ -267,6 +280,10 @@ export function initNetworkPanel() {
         boardNames.get(r.port) || r.port.replace(/^\/dev\/(?:cu|tty)\./, "");
       return `${shortName} ${r.ok ? "✓" : "✗"} ${r.message}`;
     });
+    if (Array.isArray(data.warnings)) {
+      for (const w of data.warnings) lines.push(`Warning: ${w}`);
+    }
+    for (const tip of extraLines) lines.push(tip);
     showFeedback(lines.length ? lines : ["Done"], !data.ok);
   }
 
@@ -286,13 +303,39 @@ export function initNetworkPanel() {
   scanWifiBtn?.addEventListener("click", () => void scanEspWifi());
   refreshBtn.addEventListener("click", () => void refreshStatus());
 
+  urlInput?.addEventListener("input", () => {
+    userEditedUrl = true;
+    urlTouched = true;
+    syncUrlAria(false);
+    updateUrlGuard();
+  });
+  urlInput?.addEventListener("blur", () => {
+    urlTouched = true;
+    syncUrlAria(false);
+    updateUrlGuard();
+  });
+  urlInput?.addEventListener("invalid", () => {
+    urlTouched = true;
+    syncUrlAria(true);
+  });
+
   useLanBtn.addEventListener("click", () => {
     const ip = latestStatus?.lanIps?.[0];
-    if (ip) urlInput.value = `http://${ip}:${latestStatus?.port || 4242}`;
+    if (!ip) return;
+    urlInput.value = `http://${ip}:${latestStatus?.port || 4242}`;
+    userEditedUrl = true;
+    urlTouched = true;
+    syncUrlAria(false);
+    updateUrlGuard();
   });
   useTsBtn.addEventListener("click", () => {
     const dns = latestStatus?.tailscale?.dnsName;
-    if (dns) urlInput.value = `https://${dns}`;
+    if (!dns) return;
+    urlInput.value = `https://${dns}`;
+    userEditedUrl = true;
+    urlTouched = true;
+    syncUrlAria(false);
+    updateUrlGuard();
   });
   copyFunnelBtn.addEventListener("click", async () => {
     try {
@@ -336,10 +379,31 @@ export function initNetworkPanel() {
     }
   });
   pushBtn.addEventListener("click", async () => {
+    const ssid = getActiveSsid();
+    if (!ssid) {
+      showFeedback(["Error: Choose a 2.4 GHz Wi-Fi network first."], true);
+      ssidSelect.focus();
+      return;
+    }
+    const rawUrl = (urlInput.value || "").trim();
+    if (!rawUrl || !isValidCompanionUrl(rawUrl)) {
+      urlTouched = true;
+      syncUrlAria(true);
+      updateUrlGuard();
+      showFeedback(["Error: Companion URL is required (click Use Home Wi-Fi URL or Use Tailscale URL above)."], true);
+      urlInput.focus();
+      return;
+    }
     try {
-      await saveConfig();
+      const enteredPass = passInput.value;
+      const savedCfg = await saveConfig();
       tokenInput.type = "password";
-      await pushToUsb(false);
+      const netEntry = (latestWifi?.networks || []).find((n) => n.ssid === ssid);
+      const isOpenNet = netEntry?.security === "OPEN";
+      const tips = !savedCfg?.hasPassword && !enteredPass && !isOpenNet
+        ? ["Tip: No Wi-Fi password saved yet (if your network requires one, enter it above and push again)."]
+        : [];
+      await pushToUsb(false, tips);
     } catch (err) {
       showFeedback([err instanceof Error ? err.message : "Push failed"], true);
     }
