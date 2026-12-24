@@ -53,6 +53,7 @@ private:
 
     uint32_t lastRev_ = 0xFFFFFFFFu;
     core::A2uiLayout lastLayout_ = core::A2uiLayout::Face;
+    uint8_t lastButtonCount_ = 0;
     int8_t lastFlashIdx_ = -1;
     uint32_t lastAnimMs_ = 0;
     char lastLinkBadge_[16] = "";

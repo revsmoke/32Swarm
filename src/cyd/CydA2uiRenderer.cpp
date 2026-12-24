@@ -222,6 +222,7 @@ void CydA2uiRenderer::drawOverviewLayout(cyd::CydLgfx& tft, const core::A2uiSurf
             tft.setTextColor(cydface::COL_MUTED, cydface::COL_PANEL);
             tft.drawString(slotStr, x + 5, y + 39);
         } else {
+            tft.fillRoundRect(x, y, 73, 52, 6, cydface::COL_BG);
             tft.drawRoundRect(x, y, 73, 52, 6, cydface::COL_BORDER);
             tft.setTextColor(cydface::COL_BORDER, cydface::COL_BG);
             tft.drawCenterString("--", x + 36, y + 22);
@@ -358,14 +359,17 @@ void CydA2uiRenderer::render(cyd::CydLgfx& tft,
     const bool animDue = (nowMs - lastAnimMs_) >= 125u;
     const auto kind = core::computeCydRedrawKind(
         forceFull, surface.rev, lastRev_, surface.layout, lastLayout_,
-        badge, lastLinkBadge_, flashButtonIdx, lastFlashIdx_, animDue);
+        badge, lastLinkBadge_, flashButtonIdx, lastFlashIdx_, animDue,
+        surface.buttonCount, lastButtonCount_);
 
     const uint32_t accent = (surface.accent == core::A2uiAccent::White)
         ? cydface::COL_CYAN
         : cydface::accentHex(surface.accent);
 
-    if (kind == core::CydRedrawKind::Full) {
-        tft.fillScreen(cydface::COL_BG);
+    if (kind == core::CydRedrawKind::Full || kind == core::CydRedrawKind::InPlace) {
+        if (kind == core::CydRedrawKind::Full) {
+            tft.fillScreen(cydface::COL_BG);
+        }
         drawTopBar(tft, surface, badge, accent);
         if (surface.layout == core::A2uiLayout::Overview) {
             drawOverviewLayout(tft, surface, accent);
@@ -374,10 +378,14 @@ void CydA2uiRenderer::render(cyd::CydLgfx& tft,
         } else {
             drawFaceLayout(tft, surface, accent, nowMs);
         }
+        if (kind == core::CydRedrawKind::InPlace && surface.buttonCount != lastButtonCount_) {
+            tft.fillRect(0, 184, core::CYD_SCREEN_W, 56, cydface::COL_BG);
+        }
         drawButtons(tft, surface, accent, flashButtonIdx);
 
         lastRev_ = surface.rev;
         lastLayout_ = surface.layout;
+        lastButtonCount_ = surface.buttonCount;
         lastFlashIdx_ = flashButtonIdx;
         lastAnimMs_ = nowMs;
         core::copyCString(badge, lastLinkBadge_, sizeof(lastLinkBadge_));

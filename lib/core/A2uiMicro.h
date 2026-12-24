@@ -115,7 +115,8 @@ enum class CydRedrawKind : uint8_t {
     None = 0,
     FaceOnly = 1,
     ButtonsOnly = 2,
-    Full = 3
+    InPlace = 3,
+    Full = 4
 };
 
 bool hasCydVisibleChange(const CydEspNowSnapshot& prev, const CydEspNowSnapshot& next);
@@ -125,7 +126,8 @@ CydRedrawKind computeCydRedrawKind(bool forceFull,
                                    A2uiLayout layout, A2uiLayout lastLayout,
                                    const char* badge, const char* lastBadge,
                                    int8_t flashIdx, int8_t lastFlashIdx,
-                                   bool animDue);
+                                   bool animDue,
+                                   uint8_t btnCount = 0, uint8_t lastBtnCount = 0);
 
 bool isIdentifySurface(const A2uiSurfaceState& surface);
 

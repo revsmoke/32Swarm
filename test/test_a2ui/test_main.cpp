@@ -203,12 +203,47 @@ void test_cyd_redraw_kind_and_identify_surface() {
             false, 10, 10, A2uiLayout::Face, A2uiLayout::Face,
             "ESP-NOW CH1", "ESP-NOW CH1", -1, -1, true)));
 
-    // Rev changed -> Full
+    // Rev changed on SAME layout & SAME button grid -> InPlace (ZERO fillScreen!)
+    TEST_ASSERT_EQUAL_UINT8(
+        static_cast<uint8_t>(CydRedrawKind::InPlace),
+        static_cast<uint8_t>(computeCydRedrawKind(
+            false, 11, 10, A2uiLayout::Face, A2uiLayout::Face,
+            "ESP-NOW CH1", "ESP-NOW CH1", -1, -1, false, 3, 3)));
+
+    // Badge changed on SAME layout -> InPlace
+    TEST_ASSERT_EQUAL_UINT8(
+        static_cast<uint8_t>(CydRedrawKind::InPlace),
+        static_cast<uint8_t>(computeCydRedrawKind(
+            false, 10, 10, A2uiLayout::Face, A2uiLayout::Face,
+            "WIFI LIVE", "ESP-NOW CH1", -1, -1, false, 3, 2)));
+
+    // Initial render (lastRev == 0xFFFFFFFFu) -> Full
     TEST_ASSERT_EQUAL_UINT8(
         static_cast<uint8_t>(CydRedrawKind::Full),
         static_cast<uint8_t>(computeCydRedrawKind(
-            false, 11, 10, A2uiLayout::Face, A2uiLayout::Face,
-            "ESP-NOW CH1", "ESP-NOW CH1", -1, -1, false)));
+            false, 1, 0xFFFFFFFFu, A2uiLayout::Face, A2uiLayout::Face,
+            "WIFI LIVE", "WIFI LIVE", -1, -1, false, 3, 3)));
+
+    // Layout changed -> Full
+    TEST_ASSERT_EQUAL_UINT8(
+        static_cast<uint8_t>(CydRedrawKind::Full),
+        static_cast<uint8_t>(computeCydRedrawKind(
+            false, 11, 10, A2uiLayout::Overview, A2uiLayout::Face,
+            "WIFI LIVE", "WIFI LIVE", -1, -1, false, 3, 3)));
+
+    // 4-button 2x2 grid geometry changed -> Full
+    TEST_ASSERT_EQUAL_UINT8(
+        static_cast<uint8_t>(CydRedrawKind::Full),
+        static_cast<uint8_t>(computeCydRedrawKind(
+            false, 11, 10, A2uiLayout::Card, A2uiLayout::Card,
+            "WIFI LIVE", "WIFI LIVE", -1, -1, false, 4, 2)));
+
+    // forceFull -> Full
+    TEST_ASSERT_EQUAL_UINT8(
+        static_cast<uint8_t>(CydRedrawKind::Full),
+        static_cast<uint8_t>(computeCydRedrawKind(
+            true, 10, 10, A2uiLayout::Face, A2uiLayout::Face,
+            "WIFI LIVE", "WIFI LIVE", -1, -1, false, 3, 3)));
 
     // Idle -> None
     TEST_ASSERT_EQUAL_UINT8(

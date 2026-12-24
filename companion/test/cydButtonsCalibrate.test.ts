@@ -155,4 +155,47 @@ describe("Phase 29: Dynamic CYD Button Enable/Disable States & Touch Calibration
     const st = (await (await fetch(`${url}/api/cyd/status`)).json()) as { calibrateSeq: number };
     expect(st.calibrateSeq).toBe(2);
   });
+
+  it("keeps CYD rev unchanged across repeated identical super_seen / board_seen heartbeats and bumps on visible changes", () => {
+    const store = new SwarmStore();
+    const questions = new QuestionManager();
+    const roster = new SwarmRosterService({ configPath: join(makeTempDir(), "roster.json") });
+    const tts = new CydTtsAudioEngine({ synthesizeFn: async () => Buffer.alloc(16, 0x80) });
+    const harness = new CydAgentHarness({ store, questions, roster, tts, dispatch: () => {} });
+
+    const mac = "AA:BB:CC:DD:EE:22";
+    store.onBoardSeen({
+      mac, role: "conductor", slot: 1, mood: "idle",
+      showingLabel: false, sleeping: false, rssi: -45, uptime: 1000,
+    });
+
+    const rev0 = harness.buildSyncPayload({ mac }).rev;
+
+    // Repeated super_seen heartbeats & identical board heartbeats must NOT bump rev
+    for (let i = 0; i < 5; i += 1) {
+      store.onSuperSeen({
+        type: "super_seen", mac: "AA:BB:CC:DD:EE:99", role: "super_conductor",
+        rssi: -40 - i, snr: 10, battPct: 255, battMv: 0, sessions: 1, uptime: 2000 + i * 2000,
+      });
+      store.onBoardSeen({
+        mac, role: "conductor", slot: 1, mood: "idle",
+        showingLabel: false, sleeping: false, rssi: -45 - i, uptime: 1000 + i * 2000,
+      });
+    }
+    expect(harness.buildSyncPayload({ mac }).rev).toBe(rev0);
+
+    // Changing a visible field (board mood / label) MUST bump rev
+    store.setBoardState(mac, { mood: "coding", label: "Builder" });
+    const rev1 = harness.buildSyncPayload({ mac }).rev;
+    expect(rev1).toBeGreaterThan(rev0);
+
+    // Subsequent identical super_seen heartbeats stay pinned at rev1
+    store.onSuperSeen({
+      type: "super_seen", mac: "AA:BB:CC:DD:EE:99", role: "super_conductor",
+      rssi: -42, snr: 9, battPct: 255, battMv: 0, sessions: 1, uptime: 20000,
+    });
+    expect(harness.buildSyncPayload({ mac }).rev).toBe(rev1);
+
+    harness.dispose();
+  });
 });

@@ -414,11 +414,16 @@ CydRedrawKind computeCydRedrawKind(bool forceFull,
                                    A2uiLayout layout, A2uiLayout lastLayout,
                                    const char* badge, const char* lastBadge,
                                    int8_t flashIdx, int8_t lastFlashIdx,
-                                   bool animDue) {
+                                   bool animDue,
+                                   uint8_t btnCount, uint8_t lastBtnCount) {
+    const bool gridChanged = (btnCount == 4u) != (lastBtnCount == 4u);
+    if (forceFull || lastRev == 0xFFFFFFFFu || layout != lastLayout || gridChanged) {
+        return CydRedrawKind::Full;
+    }
     const char* b1 = badge ? badge : "";
     const char* b2 = lastBadge ? lastBadge : "";
-    if (forceFull || rev != lastRev || layout != lastLayout || std::strcmp(b1, b2) != 0) {
-        return CydRedrawKind::Full;
+    if (rev != lastRev || std::strcmp(b1, b2) != 0) {
+        return CydRedrawKind::InPlace;
     }
     if (flashIdx != lastFlashIdx) {
         return CydRedrawKind::ButtonsOnly;

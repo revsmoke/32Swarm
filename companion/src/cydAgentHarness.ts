@@ -94,6 +94,7 @@ export class CydAgentHarness {
   private lastAlertKey = "";
   private lastIdentifyKey = "";
   private dismissedIdentifyKey = "";
+  private lastSurfaceKey = "";
   private identifyTimer: ReturnType<typeof setTimeout> | null = null;
   private lastQuestionId = 0;
   private customOverride: CustomSurfaceOverride | null = null;
@@ -108,18 +109,33 @@ export class CydAgentHarness {
     this.tts = deps.tts;
     this.dispatch = deps.dispatch;
     this.now = deps.now ?? (() => Date.now());
+    this.lastSurfaceKey = this.surfaceFingerprint(this.buildActiveSurface());
 
     this.unsubs.push(this.store.subscribe(() => this.onSwarmStateChanged()));
     this.unsubs.push(this.questions.subscribe(() => this.onSwarmStateChanged()));
-    this.unsubs.push(this.roster.subscribe(() => { this.rev += 1; }));
+    this.unsubs.push(this.roster.subscribe(() => this.syncSurfaceRevision()));
   }
 
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
+  private surfaceFingerprint(s: CydA2uiSurface): string {
+    return JSON.stringify({ ...s, rev: 0 });
+  }
+  private syncSurfaceRevision(): void {
+    const key = this.surfaceFingerprint(this.buildActiveSurface());
+    if (key !== this.lastSurfaceKey) {
+      this.lastSurfaceKey = key;
+      this.rev += 1;
+    }
+  }
   private emit(): void { for (const cb of this.listeners) cb(); }
-  private bump(): void { this.rev += 1; this.emit(); }
+  private bump(): void {
+    this.rev += 1;
+    this.lastSurfaceKey = this.surfaceFingerprint(this.buildActiveSurface());
+    this.emit();
+  }
   private isCydOnline(): boolean { return this.cydLastSeenMs > 0 && this.now() - this.cydLastSeenMs <= CYD_OFFLINE_MS; }
 
   private addCommentary(text: string): void {
@@ -187,7 +203,7 @@ export class CydAgentHarness {
     } else if (!alertBoard) {
       this.lastAlertKey = "";
     }
-    this.rev += 1;
+    this.syncSurfaceRevision();
   }
 
   private findAlertBoard(): BoardRecord | undefined {
