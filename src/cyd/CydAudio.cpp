@@ -2,7 +2,9 @@
 
 #include <Arduino.h>
 #include <cstring>
+#include <esp_task_wdt.h>
 
+#include "A2uiMicro.h"
 #include "CydBoard.h"
 
 namespace {
@@ -21,6 +23,7 @@ constexpr int8_t kSin64[64] = {
 
 constexpr uint32_t SAMPLE_PERIOD_US = 125u; // 8,000 Hz
 constexpr uint8_t DAC_MID = 128u;
+constexpr uint8_t PCM_GAIN_PCT = 55u; // 55% Vpp -> ~70% lower SC8002B peak power surge
 
 } // namespace
 
@@ -75,6 +78,7 @@ void CydAudio::playSequence(const ToneStep* steps, size_t count) {
                 dacWrite(cyd::PIN_DAC_SPEAKER, static_cast<uint8_t>(sample));
                 nextUs += SAMPLE_PERIOD_US;
                 if ((i & 127u) == 0u) yield();
+                if ((i & 255u) == 0u) (void)esp_task_wdt_reset();
             }
         }
 
@@ -86,6 +90,7 @@ void CydAudio::playSequence(const ToneStep* steps, size_t count) {
                 while (static_cast<int32_t>(micros() - nextUs) < 0) {}
                 nextUs += SAMPLE_PERIOD_US;
                 if ((g & 127u) == 0u) yield();
+                if ((g & 255u) == 0u) (void)esp_task_wdt_reset();
             }
         }
     }
@@ -96,17 +101,17 @@ void CydAudio::playSequence(const ToneStep* steps, size_t count) {
 
 void CydAudio::playTap() {
     static constexpr ToneStep kTap[] = {
-        {880, 32, 0, 64}
+        {880, 32, 0, 58}
     };
     playSequence(kTap, 1);
 }
 
 void CydAudio::playBoot() {
     static constexpr ToneStep kBoot[] = {
-        {523, 80, 16, 88},   // C5
-        {659, 80, 16, 92},   // E5
-        {784, 90, 16, 96},   // G5
-        {1046, 150, 0, 104}  // C6
+        {523, 80, 16, 70},   // C5
+        {659, 80, 16, 74},   // E5
+        {784, 90, 16, 78},   // G5
+        {1046, 150, 0, 82}   // C6
     };
     playSequence(kBoot, 4);
 }
@@ -120,53 +125,53 @@ void CydAudio::playChimeByName(const char* name) {
         playTap();
     } else if (std::strcmp(name, "chime") == 0) {
         static constexpr ToneStep kChime[] = {
-            {659, 85, 18, 92},   // E5
-            {880, 85, 18, 98},   // A5
-            {1175, 155, 0, 104}  // D6
+            {659, 85, 18, 72},   // E5
+            {880, 85, 18, 78},   // A5
+            {1175, 155, 0, 82}   // D6
         };
         playSequence(kChime, 3);
     } else if (std::strcmp(name, "done") == 0) {
         static constexpr ToneStep kDone[] = {
-            {784, 95, 20, 96},   // G5
-            {1046, 165, 0, 106}  // C6
+            {784, 95, 20, 76},   // G5
+            {1046, 165, 0, 82}   // C6
         };
         playSequence(kDone, 2);
     } else if (std::strcmp(name, "thinking") == 0) {
         static constexpr ToneStep kThink[] = {
-            {440, 75, 22, 84},   // A4
-            {554, 85, 0, 88}     // C#5
+            {440, 75, 22, 68},   // A4
+            {554, 85, 0, 72}     // C#5
         };
         playSequence(kThink, 2);
     } else if (std::strcmp(name, "alert") == 0) {
         static constexpr ToneStep kAlert[] = {
-            {880, 105, 30, 106}, // A5
-            {659, 130, 0, 100}   // E5
+            {880, 105, 30, 84},  // A5
+            {659, 130, 0, 80}    // E5
         };
         playSequence(kAlert, 2);
     } else if (std::strcmp(name, "question") == 0) {
         static constexpr ToneStep kQ[] = {
-            {659, 80, 18, 92},   // E5
-            {831, 80, 18, 96},   // G#5
-            {988, 140, 0, 104}   // B5
+            {659, 80, 18, 74},   // E5
+            {831, 80, 18, 78},   // G#5
+            {988, 140, 0, 82}    // B5
         };
         playSequence(kQ, 3);
     } else if (std::strcmp(name, "error") == 0) {
         static constexpr ToneStep kErr[] = {
-            {466, 120, 24, 104}, // Bb4
-            {349, 175, 0, 100}   // F4
+            {466, 120, 24, 82},  // Bb4
+            {349, 175, 0, 78}    // F4
         };
         playSequence(kErr, 2);
     } else if (std::strcmp(name, "ack") == 0) {
         static constexpr ToneStep kAck[] = {
-            {659, 75, 18, 92},   // E5
-            {988, 125, 0, 102}   // B5
+            {659, 75, 18, 74},   // E5
+            {988, 125, 0, 80}    // B5
         };
         playSequence(kAck, 2);
     } else if (std::strcmp(name, "identify") == 0) {
         static constexpr ToneStep kId[] = {
-            {880, 85, 22, 106},  // A5
-            {1175, 95, 22, 108}, // D6
-            {880, 120, 0, 104}   // A5
+            {880, 85, 22, 82},   // A5
+            {1175, 95, 22, 84},  // D6
+            {880, 120, 0, 80}    // A5
         };
         playSequence(kId, 3);
     }
@@ -175,15 +180,19 @@ void CydAudio::playChimeByName(const char* name) {
 void CydAudio::playPcm8k(const uint8_t* data, size_t len) {
     if (muted_ || !data || len == 0u) return;
 
-    rampDac(0, data[0]);
+    const uint8_t firstScaled = core::scalePcmSample(data[0], PCM_GAIN_PCT);
+    const uint8_t lastScaled = core::scalePcmSample(data[len - 1u], PCM_GAIN_PCT);
+    rampDac(0, firstScaled);
 
     uint32_t nextUs = micros();
     for (size_t i = 0; i < len; ++i) {
+        const uint8_t s = core::scalePcmSample(data[i], PCM_GAIN_PCT);
         while (static_cast<int32_t>(micros() - nextUs) < 0) {}
-        dacWrite(cyd::PIN_DAC_SPEAKER, data[i]);
+        dacWrite(cyd::PIN_DAC_SPEAKER, s);
         nextUs += SAMPLE_PERIOD_US;
         if ((i & 63u) == 0u) yield();
+        if ((i & 255u) == 0u) (void)esp_task_wdt_reset();
     }
 
-    rampDac(data[len - 1u], 0);
+    rampDac(lastScaled, 0);
 }

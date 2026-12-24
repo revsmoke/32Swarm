@@ -38,7 +38,7 @@ void clip(const char* src, char* dst, size_t dstSize, size_t maxChars) {
 void CydA2uiRenderer::begin(cyd::CydLgfx& tft) {
     tft.init();
     tft.setRotation(1); // 320x240 landscape
-    tft.setBrightness(235);
+    tft.setBrightness(210);
     tft.fillScreen(cydface::COL_BG);
 
     faceSprite_.setColorDepth(16);

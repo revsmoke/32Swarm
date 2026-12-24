@@ -135,4 +135,13 @@ size_t formatCydWifiDiag(bool hasSsid, bool hasUrl, bool wifiConnected,
                          int lastHttpCode, uint8_t wifiFailReason,
                          char* out, size_t outSize);
 
+inline uint8_t scalePcmSample(uint8_t sample, uint8_t gainPct) {
+    const int32_t centered = static_cast<int32_t>(sample) - 128;
+    const int32_t gain = (gainPct > 100u) ? 100 : static_cast<int32_t>(gainPct);
+    int32_t scaled = 128 + (centered * gain) / 100;
+    if (scaled < 0) scaled = 0;
+    if (scaled > 255) scaled = 255;
+    return static_cast<uint8_t>(scaled);
+}
+
 } // namespace core

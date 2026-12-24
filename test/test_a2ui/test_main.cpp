@@ -364,6 +364,27 @@ void test_parse_button_disabled_and_calibrate_seq() {
     TEST_ASSERT_EQUAL_UINT32(0u, defSt.calibrateSeq);
 }
 
+void test_scale_pcm_sample() {
+    // Mid-rail DC zero (128) is always preserved
+    TEST_ASSERT_EQUAL_UINT8(128u, scalePcmSample(128u, 55u));
+    TEST_ASSERT_EQUAL_UINT8(128u, scalePcmSample(128u, 0u));
+    TEST_ASSERT_EQUAL_UINT8(128u, scalePcmSample(128u, 100u));
+
+    // 55% voltage gain -> 128 + (127 * 55) / 100 = 197, 128 + (-128 * 55) / 100 = 58
+    TEST_ASSERT_EQUAL_UINT8(197u, scalePcmSample(255u, 55u));
+    TEST_ASSERT_EQUAL_UINT8(58u, scalePcmSample(0u, 55u));
+
+    // gainPct == 0 -> pure mid-rail silence (128)
+    TEST_ASSERT_EQUAL_UINT8(128u, scalePcmSample(255u, 0u));
+    TEST_ASSERT_EQUAL_UINT8(128u, scalePcmSample(0u, 0u));
+
+    // gainPct >= 100 -> clamped safely to [0, 255]
+    TEST_ASSERT_EQUAL_UINT8(255u, scalePcmSample(255u, 100u));
+    TEST_ASSERT_EQUAL_UINT8(0u, scalePcmSample(0u, 100u));
+    TEST_ASSERT_EQUAL_UINT8(255u, scalePcmSample(255u, 150u));
+    TEST_ASSERT_EQUAL_UINT8(0u, scalePcmSample(0u, 150u));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_parse_full_a2ui_face_sync_json);
@@ -375,5 +396,6 @@ int main() {
     RUN_TEST(test_cyd_persisted_snapshot_detects_expiry_countdown_and_mute);
     RUN_TEST(test_format_cyd_wifi_diag_all_states_and_diff);
     RUN_TEST(test_parse_button_disabled_and_calibrate_seq);
+    RUN_TEST(test_scale_pcm_sample);
     return UNITY_END();
 }

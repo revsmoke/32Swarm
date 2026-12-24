@@ -235,6 +235,7 @@ bool CydWifiSync::fetchAndPlayAudio(uint32_t audioId, uint32_t expectedLen, CydA
     http.end();
 
     if (totalRead > 0u) {
+        delay(25); // let Wi-Fi TCP ACK/FIN settle before SC8002B speaker amp ramps up
         audio.playPcm8k(gAudioBuf, totalRead);
         return true;
     }

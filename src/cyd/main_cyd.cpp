@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <cstdio>
 #include <cstring>
+#include <esp_system.h>
 
 #include "A2uiMicro.h"
 #include "ButtonDetector.h"
@@ -20,6 +21,8 @@ constexpr uint32_t TOUCH_DEBOUNCE_MS = 250;
 constexpr uint32_t FLASH_DURATION_MS = 160;
 constexpr uint32_t WIFI_RETRY_BACKOFF_MS = 15000;
 constexpr uint8_t WIFI_MAX_FAILURES = 3;
+constexpr uint8_t BACKLIGHT_NORMAL = 210;
+constexpr uint8_t BACKLIGHT_AUDIO = 145;
 
 cyd::CydLgfx gTft;
 CydAudio gAudio;
@@ -41,7 +44,7 @@ uint32_t gEspNowFallbackUntilMs = 0;
 uint32_t gLastChimeId = 0;
 uint32_t gLastAudioId = 0;
 uint32_t gLastCalibrateSeq = 0;
-bool gHasCalSeq = false;
+bool gHasSyncedOnce = false;
 uint32_t gLastTouchMs = 0;
 int8_t gFlashBtnIdx = -1;
 uint32_t gFlashUntilMs = 0;
@@ -53,6 +56,56 @@ const char* currentLinkBadge() {
     if (gUsingWifi && gWifi.isConnected()) return "WIFI LIVE";
     if (gWifi.isConfigured() && gUsingWifi) return "WIFI...";
     return "ESP-NOW CH1";
+}
+
+const char* resetReasonName(esp_reset_reason_t r) {
+    switch (r) {
+        case ESP_RST_POWERON:  return "POWERON";
+        case ESP_RST_BROWNOUT: return "BROWNOUT";
+        case ESP_RST_SW:       return "SW";
+        case ESP_RST_TASK_WDT: return "TASK_WDT";
+        case ESP_RST_INT_WDT:  return "INT_WDT";
+        case ESP_RST_WDT:      return "WDT";
+        case ESP_RST_PANIC:    return "PANIC";
+        case ESP_RST_EXT:      return "EXT";
+        default:               return "OTHER";
+    }
+}
+
+void playFetchedAudioSafe(uint32_t audioId, uint32_t audioLen) {
+    gTft.setBrightness(BACKLIGHT_AUDIO);
+    gWifi.fetchAndPlayAudio(audioId, audioLen, gAudio);
+    gTft.setBrightness(BACKLIGHT_NORMAL);
+    gLastTouchMs = millis();
+}
+
+void processWifiSyncEffects(const core::A2uiSurfaceState& next) {
+    if (!gHasSyncedOnce) {
+        gHasSyncedOnce = true;
+        gLastChimeId = next.chimeId;
+        gLastAudioId = next.audioId;
+        gLastCalibrateSeq = next.calibrateSeq;
+        return;
+    }
+    if (next.chimeId > gLastChimeId) {
+        gLastChimeId = next.chimeId;
+        if (next.chime[0] != '\0') {
+            gAudio.playChimeByName(next.chime);
+            gLastTouchMs = millis();
+        }
+    }
+    if (next.audioId > gLastAudioId) {
+        gLastAudioId = next.audioId;
+        if (next.audioLen > 0u) {
+            playFetchedAudioSafe(next.audioId, next.audioLen);
+        }
+    }
+    if (next.calibrateSeq > gLastCalibrateSeq) {
+        gLastCalibrateSeq = next.calibrateSeq;
+        cydcal::runAndSaveTouchCalibration(gTft, gAudio);
+        gLastTouchMs = millis();
+        gRenderer.render(gTft, gSurface, currentLinkBadge(), -1, millis(), true);
+    }
 }
 
 void applyWifiSyncSurface(const core::A2uiSurfaceState& next) {
@@ -214,10 +267,10 @@ void handleButtonAction(uint8_t idx, uint32_t nowMs) {
         if (gWifi.pollSync(gSelfMac, gViewOverview ? "overview" : "face", gMuted, nowMs, next, true) ==
             CydWifiSync::PollStatus::Ok) {
             applyWifiSyncSurface(next);
-            if (gSurface.audioId > gLastAudioId && gSurface.audioLen > 0u) {
-                gLastAudioId = gSurface.audioId;
-                gWifi.fetchAndPlayAudio(gSurface.audioId, gSurface.audioLen, gAudio);
+            if (!core::isIdentifySurface(gSurface)) {
+                gRenderer.render(gTft, gSurface, currentLinkBadge(), -1, millis());
             }
+            processWifiSyncEffects(next);
         }
     }
 }
@@ -240,8 +293,9 @@ void setup() {
 
     char macStr[18];
     core::macToString(gSelfMac, macStr, sizeof(macStr));
-    Serial.printf("# CYD Commander v1 boot MAC=%s WIFI=%s ESPNOW=%s\n",
-                  macStr, gWifi.isConfigured() ? "CFG" : "OFF", espOk ? "OK" : "FAIL");
+    Serial.printf("# CYD Commander v1 boot MAC=%s WIFI=%s ESPNOW=%s RST=%s\n",
+                  macStr, gWifi.isConfigured() ? "CFG" : "OFF", espOk ? "OK" : "FAIL",
+                  resetReasonName(esp_reset_reason()));
 
     const uint32_t nowMs = millis();
     char diag[64];
@@ -277,24 +331,7 @@ void loop() {
             if (!core::isIdentifySurface(gSurface)) {
                 gRenderer.render(gTft, gSurface, currentLinkBadge(), gFlashBtnIdx, nowMs);
             }
-
-            if (next.chimeId > gLastChimeId && next.chime[0] != '\0') {
-                gLastChimeId = next.chimeId;
-                gAudio.playChimeByName(next.chime);
-            }
-            if (next.audioId > gLastAudioId && next.audioLen > 0u) {
-                gLastAudioId = next.audioId;
-                gWifi.fetchAndPlayAudio(next.audioId, next.audioLen, gAudio);
-            }
-            if (!gHasCalSeq) {
-                gHasCalSeq = true;
-                gLastCalibrateSeq = next.calibrateSeq;
-            } else if (next.calibrateSeq > gLastCalibrateSeq) {
-                gLastCalibrateSeq = next.calibrateSeq;
-                cydcal::runAndSaveTouchCalibration(gTft, gAudio);
-                gLastTouchMs = millis();
-                gRenderer.render(gTft, gSurface, currentLinkBadge(), -1, millis(), true);
-            }
+            processWifiSyncEffects(next);
         } else if (st == CydWifiSync::PollStatus::Failed) {
             if (++gWifiFailures >= WIFI_MAX_FAILURES) {
                 gWifiFailures = 0;
