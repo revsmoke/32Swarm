@@ -387,4 +387,45 @@ size_t formatCydActionJson(char* out, size_t outSize,
     return (n > 0) ? static_cast<size_t>(n) : 0u;
 }
 
+bool hasCydVisibleChange(const CydEspNowSnapshot& prev, const CydEspNowSnapshot& next) {
+    if (prev.mood != next.mood) return true;
+    if (prev.msgActive != next.msgActive) return true;
+    if (prev.identifyActive != next.identifyActive) return true;
+    if (prev.questionActive != next.questionActive) return true;
+    if (prev.questionActive && prev.questionRemSec != next.questionRemSec) return true;
+    if (prev.muted != next.muted) return true;
+    if (prev.hasTraffic != next.hasTraffic) return true;
+    if (std::strcmp(prev.label, next.label) != 0) return true;
+    if (std::strcmp(prev.subtext, next.subtext) != 0) return true;
+    if (next.msgActive) {
+        if (std::strcmp(prev.msgTitle, next.msgTitle) != 0) return true;
+        if (std::strcmp(prev.msgText, next.msgText) != 0) return true;
+    }
+    return false;
+}
+
+CydRedrawKind computeCydRedrawKind(bool forceFull,
+                                   uint32_t rev, uint32_t lastRev,
+                                   A2uiLayout layout, A2uiLayout lastLayout,
+                                   const char* badge, const char* lastBadge,
+                                   int8_t flashIdx, int8_t lastFlashIdx,
+                                   bool animDue) {
+    const char* b1 = badge ? badge : "";
+    const char* b2 = lastBadge ? lastBadge : "";
+    if (forceFull || rev != lastRev || layout != lastLayout || std::strcmp(b1, b2) != 0) {
+        return CydRedrawKind::Full;
+    }
+    if (flashIdx != lastFlashIdx) {
+        return CydRedrawKind::ButtonsOnly;
+    }
+    if (animDue) {
+        return CydRedrawKind::FaceOnly;
+    }
+    return CydRedrawKind::None;
+}
+
+bool isIdentifySurface(const A2uiSurfaceState& surface) {
+    return std::strcmp(surface.surfaceId, "swarm_identify") == 0;
+}
+
 } // namespace core

@@ -464,17 +464,24 @@ echo "$ROSTER_RESTORED"
 echo "$ROSTER_RESTORED" | grep -q '"removedHidden": true'
 [[ "$(echo "$ROSTER_BEFORE" | grep -oE '^[0-9]+$')" == "$(echo "$ROSTER_RESTORED" | grep -oE '"cards": [0-9]+' | grep -oE '[0-9]+')" ]]
 
-echo "[hud-e2e] Verifying Phase 25 CYD 2.8\" Mobile Commander panel & Push A2UI Demo..."
+echo "[hud-e2e] Verifying Phase 25/25.1 CYD Mobile Commander placement, Speak Aloud & Push A2UI Demo..."
 playwright-cli -s="$SESSION" eval "() => { document.getElementById('cyd-demo-a2ui-btn')?.click(); }" >/dev/null
 sleep 0.4
-CYD_CHECK=$(playwright-cli -s="$SESSION" eval "() => ({
-  panel: Boolean(document.getElementById('cyd-panel')),
-  cydOpt: Boolean(document.querySelector('#flash-env-select option[value=\"cyd_28_commander\"]')),
-  btns: Array.from(document.querySelectorAll('#cyd-touch-actions button')).map(b => b.textContent?.trim()),
-  feedback: document.getElementById('cyd-feedback')?.textContent?.trim()
-})")
+CYD_CHECK=$(playwright-cli -s="$SESSION" eval "() => {
+  const cyd = document.getElementById('cyd-panel'), ops = document.querySelector('.ops-grid');
+  return {
+    beforeOps: Boolean(cyd && ops && (cyd.compareDocumentPosition(ops) & Node.DOCUMENT_POSITION_FOLLOWING)),
+    speakBtn: document.getElementById('cyd-speak-btn')?.textContent?.trim(),
+    jumpVisible: Boolean(document.getElementById('cyd-jump-wifi') && !document.getElementById('cyd-wifi-hint')?.hidden),
+    cydOpt: Boolean(document.querySelector('#flash-env-select option[value=\"cyd_28_commander\"]')),
+    btns: Array.from(document.querySelectorAll('#cyd-touch-actions button')).map(b => b.textContent?.trim()),
+    feedback: document.getElementById('cyd-feedback')?.textContent?.trim()
+  };
+}")
 echo "$CYD_CHECK"
-echo "$CYD_CHECK" | grep -q '"panel": true'
+echo "$CYD_CHECK" | grep -q '"beforeOps": true'
+echo "$CYD_CHECK" | grep -q '"speakBtn": "Speak Aloud"'
+echo "$CYD_CHECK" | grep -q '"jumpVisible": true'
 echo "$CYD_CHECK" | grep -q '"cydOpt": true'
 echo "$CYD_CHECK" | grep -q '"Ship"'
 echo "$CYD_CHECK" | grep -q 'Pushed A2UI demo surface'

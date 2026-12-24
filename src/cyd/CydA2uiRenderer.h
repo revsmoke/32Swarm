@@ -16,6 +16,11 @@ public:
                 uint32_t nowMs,
                 bool forceFull = false);
 
+    void renderIdentifyOverlay(cyd::CydLgfx& tft,
+                               const uint8_t selfMac[6],
+                               uint8_t slot,
+                               uint32_t nowMs);
+
     int hitTest(int16_t tx, int16_t ty) const;
 
     static void buildOnboardingSurface(const uint8_t selfMac[6],
@@ -27,12 +32,20 @@ public:
                                        core::A2uiSurfaceState& out);
 
 private:
+    void drawFaceBuffered(cyd::CydLgfx& tft, core::SwarmMood mood,
+                          int x, int y, int w, int h, uint32_t nowMs);
+    void drawIdentifyPulse(cyd::CydLgfx& tft, bool brightPhase);
     void drawTopBar(cyd::CydLgfx& tft, const core::A2uiSurfaceState& s, const char* linkBadge, uint32_t accent);
     void drawFaceLayout(cyd::CydLgfx& tft, const core::A2uiSurfaceState& s, uint32_t accent, uint32_t nowMs);
     void drawCardLayout(cyd::CydLgfx& tft, const core::A2uiSurfaceState& s, uint32_t accent, uint32_t nowMs);
     void drawOverviewLayout(cyd::CydLgfx& tft, const core::A2uiSurfaceState& s, uint32_t accent);
     void drawButtons(cyd::CydLgfx& tft, const core::A2uiSurfaceState& s, uint32_t accent, int8_t flashIdx);
     void drawWrappedText(cyd::CydLgfx& tft, const char* text, int x, int y, int maxChars, int maxLines, int lineH);
+
+    lgfx::LGFX_Sprite faceSprite_;
+    lgfx::LGFX_Sprite miniFaceSprite_;
+    bool faceSpriteReady_ = false;
+    bool miniFaceSpriteReady_ = false;
 
     core::TouchRect buttonRects_[core::MAX_A2UI_BUTTONS];
     size_t buttonCount_ = 0;
@@ -42,4 +55,8 @@ private:
     int8_t lastFlashIdx_ = -1;
     uint32_t lastAnimMs_ = 0;
     char lastLinkBadge_[16] = "";
+
+    bool inIdentify_ = false;
+    bool identifyPulsePhase_ = false;
+    uint32_t lastIdentifyPulseMs_ = 0;
 };

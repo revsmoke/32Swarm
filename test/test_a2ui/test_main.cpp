@@ -152,11 +152,122 @@ void test_format_cyd_action_json() {
         buf);
 }
 
+void test_cyd_visible_change_diff_ignores_beacons() {
+    CydEspNowSnapshot a;
+    a.mood = SwarmMood::Coding;
+    copyCString("CC:Auth", a.label, sizeof(a.label));
+    copyCString("Edit auth.ts", a.subtext, sizeof(a.subtext));
+    a.hasTraffic = true;
+
+    CydEspNowSnapshot b = a;
+    // Routine beacon / RSSI jitter leaves all visible fields identical -> NO redraw!
+    TEST_ASSERT_FALSE(hasCydVisibleChange(a, b));
+
+    // Mood change -> redraw
+    b.mood = SwarmMood::Done;
+    TEST_ASSERT_TRUE(hasCydVisibleChange(a, b));
+
+    // Label change -> redraw
+    b = a;
+    copyCString("AGY:32Sw", b.label, sizeof(b.label));
+    TEST_ASSERT_TRUE(hasCydVisibleChange(a, b));
+
+    // Identify transition -> redraw
+    b = a;
+    b.identifyActive = true;
+    TEST_ASSERT_TRUE(hasCydVisibleChange(a, b));
+
+    // Micro-message & question countdown transitions -> redraw
+    b = a;
+    b.msgActive = true;
+    TEST_ASSERT_TRUE(hasCydVisibleChange(a, b));
+
+    b = a;
+    b.questionActive = true;
+    b.questionRemSec = 59;
+    TEST_ASSERT_TRUE(hasCydVisibleChange(a, b));
+}
+
+void test_cyd_redraw_kind_and_identify_surface() {
+    // Same rev/layout/badge + only flash changed -> ButtonsOnly (ZERO fillScreen!)
+    TEST_ASSERT_EQUAL_UINT8(
+        static_cast<uint8_t>(CydRedrawKind::ButtonsOnly),
+        static_cast<uint8_t>(computeCydRedrawKind(
+            false, 10, 10, A2uiLayout::Face, A2uiLayout::Face,
+            "ESP-NOW CH1", "ESP-NOW CH1", 1, -1, false)));
+
+    // Same everything + animDue -> FaceOnly
+    TEST_ASSERT_EQUAL_UINT8(
+        static_cast<uint8_t>(CydRedrawKind::FaceOnly),
+        static_cast<uint8_t>(computeCydRedrawKind(
+            false, 10, 10, A2uiLayout::Face, A2uiLayout::Face,
+            "ESP-NOW CH1", "ESP-NOW CH1", -1, -1, true)));
+
+    // Rev changed -> Full
+    TEST_ASSERT_EQUAL_UINT8(
+        static_cast<uint8_t>(CydRedrawKind::Full),
+        static_cast<uint8_t>(computeCydRedrawKind(
+            false, 11, 10, A2uiLayout::Face, A2uiLayout::Face,
+            "ESP-NOW CH1", "ESP-NOW CH1", -1, -1, false)));
+
+    // Idle -> None
+    TEST_ASSERT_EQUAL_UINT8(
+        static_cast<uint8_t>(CydRedrawKind::None),
+        static_cast<uint8_t>(computeCydRedrawKind(
+            false, 10, 10, A2uiLayout::Face, A2uiLayout::Face,
+            "ESP-NOW CH1", "ESP-NOW CH1", -1, -1, false)));
+
+    // Identify surface detection
+    A2uiSurfaceState st;
+    TEST_ASSERT_FALSE(isIdentifySurface(st));
+    copyCString("swarm_identify", st.surfaceId, sizeof(st.surfaceId));
+    TEST_ASSERT_TRUE(isIdentifySurface(st));
+}
+
+void test_cyd_persisted_snapshot_detects_expiry_countdown_and_mute() {
+    CydEspNowSnapshot lastSnap;
+    lastSnap.mood = SwarmMood::Coding;
+    copyCString("CC:Auth", lastSnap.label, sizeof(lastSnap.label));
+    copyCString("Run tests", lastSnap.subtext, sizeof(lastSnap.subtext));
+    lastSnap.msgActive = true;
+    copyCString("Deploy", lastSnap.msgTitle, sizeof(lastSnap.msgTitle));
+    copyCString("v2.5 live!", lastSnap.msgText, sizeof(lastSnap.msgText));
+    lastSnap.hasTraffic = true;
+
+    // Micro-message expires naturally between ticks (msgActive: true -> false)
+    CydEspNowSnapshot after = lastSnap;
+    after.msgActive = false;
+    after.msgTitle[0] = '\0';
+    after.msgText[0] = '\0';
+    TEST_ASSERT_TRUE(hasCydVisibleChange(lastSnap, after));
+
+    // Question countdown tick (60 -> 59) detected
+    lastSnap = after;
+    lastSnap.questionActive = true;
+    lastSnap.questionRemSec = 60;
+    after = lastSnap;
+    after.questionRemSec = 59;
+    TEST_ASSERT_TRUE(hasCydVisibleChange(lastSnap, after));
+
+    // Mute toggle detected
+    lastSnap = after;
+    after = lastSnap;
+    after.muted = true;
+    TEST_ASSERT_TRUE(hasCydVisibleChange(lastSnap, after));
+
+    // Identical persisted snapshot across beacon tick -> no redraw
+    lastSnap = after;
+    TEST_ASSERT_FALSE(hasCydVisibleChange(lastSnap, after));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_parse_full_a2ui_face_sync_json);
     RUN_TEST(test_parse_card_overview_clamping_escapes_and_malformed);
     RUN_TEST(test_button_rects_and_hit_testing);
     RUN_TEST(test_format_cyd_action_json);
+    RUN_TEST(test_cyd_visible_change_diff_ignores_beacons);
+    RUN_TEST(test_cyd_redraw_kind_and_identify_surface);
+    RUN_TEST(test_cyd_persisted_snapshot_detects_expiry_countdown_and_mute);
     return UNITY_END();
 }

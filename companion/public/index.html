@@ -122,6 +122,47 @@
         </div>
       </section>
 
+      <section id="cyd-panel" class="panel cyd-panel" aria-label="CYD 2.8 inch Mobile Commander">
+        <div class="panel-header">
+          <div class="panel-title-group">
+            <h2>CYD 2.8&quot; Mobile Commander (A2UI + Speak Aloud)</h2>
+            <span id="cyd-status-badge" class="role-badge">STANDBY (OFFLINE)</span>
+          </div>
+          <span id="cyd-rssi-meta" class="mono-meta">Preview Ready · Audio #0</span>
+        </div>
+
+        <div class="cyd-grid">
+          <div class="cyd-preview-col">
+            <div class="cyd-bezel">
+              <canvas id="cyd-canvas" class="cyd-canvas" width="320" height="240" aria-label="320 by 240 CYD A2UI color preview"></canvas>
+            </div>
+            <div id="cyd-touch-actions" class="cyd-touch-actions" role="group" aria-label="CYD Touch Actions"></div>
+            <ul id="cyd-commentary" class="cyd-commentary"></ul>
+          </div>
+
+          <div class="cyd-controls-col">
+            <form id="cyd-speak-form" class="cyd-speak-form" autocomplete="off">
+              <input id="cyd-speak-input" class="meta-input cyd-speak-input" maxlength="140" placeholder="Speak aloud on CYD speaker (leave blank for swarm briefing)…" aria-label="Speak Aloud Text" />
+              <button id="cyd-speak-btn" type="submit" class="btn btn-primary btn-sm">Speak Aloud</button>
+              <button id="cyd-chime-btn" type="button" class="btn btn-sm">Chime</button>
+            </form>
+            <div class="cyd-toggle-row">
+              <button id="cyd-voice-btn" type="button" class="btn btn-ghost btn-sm" aria-pressed="true">Voice: On</button>
+              <button id="cyd-chimes-btn" type="button" class="btn btn-ghost btn-sm" aria-pressed="true">Chimes: On</button>
+              <button id="cyd-demo-a2ui-btn" type="button" class="btn btn-sm">Push A2UI Demo</button>
+              <button id="cyd-clear-a2ui-btn" type="button" class="btn btn-ghost btn-sm">Clear Override</button>
+            </div>
+            <div id="cyd-wifi-hint" class="cyd-wifi-hint">
+              <p class="cyd-wifi-hint-text">
+                CYD is not connected over Wi-Fi yet. Moods &amp; chimes mirror over ESP-NOW, while Speak Aloud &amp; A2UI touch sync need Wi-Fi credentials pushed via USB.
+              </p>
+              <a id="cyd-jump-wifi" href="#network-panel" class="btn btn-ghost btn-sm">Jump to Wi-Fi Setup</a>
+            </div>
+            <div id="cyd-feedback" class="net-feedback mono-meta" role="status" aria-live="polite" hidden></div>
+          </div>
+        </div>
+      </section>
+
       <section class="virtual-section" aria-label="Virtual Agent Faces">
         <div class="section-header">
           <div class="panel-title-group">
@@ -168,41 +209,6 @@
           <div class="hook-hints mono-meta">
             <span>States: idle · thinking · coding · needs_input · done · error · sleep</span>
             <span>Concurrent sessions auto-bind to Slots #1–#4 via sessionId</span>
-          </div>
-        </div>
-      </section>
-
-      <section id="cyd-panel" class="panel cyd-panel" aria-label="CYD 2.8 inch Mobile Commander">
-        <div class="panel-header">
-          <div class="panel-title-group">
-            <h2>CYD 2.8&quot; Mobile Commander (A2UI + Audio)</h2>
-            <span id="cyd-status-badge" class="role-badge">STANDBY (OFFLINE)</span>
-          </div>
-          <span id="cyd-rssi-meta" class="mono-meta">Preview Ready · Audio #0</span>
-        </div>
-
-        <div class="cyd-grid">
-          <div class="cyd-preview-col">
-            <div class="cyd-bezel">
-              <canvas id="cyd-canvas" class="cyd-canvas" width="320" height="240" aria-label="320 by 240 CYD A2UI color preview"></canvas>
-            </div>
-            <div id="cyd-touch-actions" class="cyd-touch-actions" role="group" aria-label="CYD Touch Actions"></div>
-            <ul id="cyd-commentary" class="cyd-commentary"></ul>
-          </div>
-
-          <div class="cyd-controls-col">
-            <form id="cyd-speak-form" class="cyd-speak-form" autocomplete="off">
-              <input id="cyd-speak-input" class="meta-input cyd-speak-input" maxlength="140" placeholder="Speak aloud on CYD speaker (leave blank for swarm briefing)…" aria-label="Speak Aloud Text" />
-              <button id="cyd-speak-btn" type="submit" class="btn btn-primary btn-sm">Speak</button>
-              <button id="cyd-chime-btn" type="button" class="btn btn-sm">Chime</button>
-            </form>
-            <div class="cyd-toggle-row">
-              <button id="cyd-voice-btn" type="button" class="btn btn-ghost btn-sm" aria-pressed="true">Voice: On</button>
-              <button id="cyd-chimes-btn" type="button" class="btn btn-ghost btn-sm" aria-pressed="true">Chimes: On</button>
-              <button id="cyd-demo-a2ui-btn" type="button" class="btn btn-sm">Push A2UI Demo</button>
-              <button id="cyd-clear-a2ui-btn" type="button" class="btn btn-ghost btn-sm">Clear Override</button>
-            </div>
-            <div id="cyd-feedback" class="net-feedback mono-meta" role="status" aria-live="polite" hidden></div>
           </div>
         </div>
       </section>
@@ -260,7 +266,7 @@
       <section id="network-panel" class="panel network-panel" aria-label="Wi-Fi and Tailscale Admin">
         <div class="panel-header">
           <div class="panel-title-group">
-            <h2>Wi-Fi &amp; Tailscale Admin</h2>
+            <h2 tabindex="-1">Wi-Fi &amp; Tailscale Admin</h2>
             <span class="mono-meta">Loopback Only · 0600 Local Config</span>
           </div>
           <button id="net-refresh-btn" type="button" class="btn btn-ghost btn-sm">Refresh USB Boards</button>
@@ -319,10 +325,10 @@
           </div>
 
           <div class="net-usb-wrap">
-            <span class="group-label">Target USB Boards (Espressif 303a)</span>
+            <span class="group-label">Target USB Boards (C3 · Heltec · CYD)</span>
             <div id="net-usb-list" class="net-usb-list"></div>
             <p class="net-security-note mono-meta">
-              Provisions Heltec V4.3 Super-Nodes and 0.42&quot; ESP32-C3 Desk Faces strictly over USB Serial into NVS flash (never over unencrypted RF). C3 faces automatically fall back to Wi-Fi / Tailscale when ESP-NOW is out of range.
+              Provisions Heltec V4.3 Super-Nodes, 2.8&quot; CYD Commander, and 0.42&quot; ESP32-C3 Desk Faces strictly over USB Serial into NVS flash (never over unencrypted RF). C3 faces automatically fall back to Wi-Fi / Tailscale when ESP-NOW is out of range.
             </p>
           </div>
 

@@ -109,8 +109,10 @@ void handleButtonAction(uint8_t idx, uint32_t nowMs) {
 
     gFlashBtnIdx = static_cast<int8_t>(idx);
     gFlashUntilMs = nowMs + FLASH_DURATION_MS;
-    gRenderer.render(gTft, gSurface, currentLinkBadge(), gFlashBtnIdx, nowMs, true);
-    gAudio.playTap();
+    gRenderer.render(gTft, gSurface, currentLinkBadge(), gFlashBtnIdx, nowMs, false);
+    if (std::strcmp(btn.id, "local:chime") != 0) {
+        gAudio.playTap();
+    }
 
     if (std::strcmp(btn.id, "mute") == 0) {
         gMuted = !gMuted;
@@ -122,7 +124,7 @@ void handleButtonAction(uint8_t idx, uint32_t nowMs) {
                 CydWifiSync::PollStatus::Ok) {
                 applyWifiSyncSurface(next);
             }
-        } else {
+        } else if (!gEspNow.hasReceivedTraffic()) {
             CydA2uiRenderer::buildOnboardingSurface(
                 gSelfMac, gWifi.isConfigured(), gEspNow.isReady(),
                 gPreviewMood, gMuted, ++gLocalRev, gSurface);
@@ -153,7 +155,14 @@ void handleButtonAction(uint8_t idx, uint32_t nowMs) {
     }
 
     if (std::strcmp(btn.id, "local:chime") == 0) {
-        gAudio.playChimeByName("done");
+        gAudio.playChimeByName("chime");
+        return;
+    }
+
+    if (std::strcmp(btn.id, "local:dismiss") == 0) {
+        if (gEspNow.dismissActiveMicroMessage(nowMs, gMuted, gSurface)) {
+            gRenderer.render(gTft, gSurface, currentLinkBadge(), -1, nowMs, false);
+        }
         return;
     }
 
@@ -234,7 +243,9 @@ void loop() {
         if (st == CydWifiSync::PollStatus::Ok) {
             gWifiFailures = 0;
             applyWifiSyncSurface(next);
-            gRenderer.render(gTft, gSurface, currentLinkBadge(), gFlashBtnIdx, nowMs);
+            if (!core::isIdentifySurface(gSurface)) {
+                gRenderer.render(gTft, gSurface, currentLinkBadge(), gFlashBtnIdx, nowMs);
+            }
 
             if (next.chimeId > gLastChimeId && next.chime[0] != '\0') {
                 gLastChimeId = next.chimeId;
@@ -259,7 +270,9 @@ void loop() {
         core::A2uiSurfaceState espSurf;
         if (gEspNow.pollPackets(nowMs, gMuted, espSurf, chime)) {
             gSurface = espSurf;
-            gRenderer.render(gTft, gSurface, currentLinkBadge(), gFlashBtnIdx, nowMs, true);
+            if (!gEspNow.isIdentifyActive(nowMs)) {
+                gRenderer.render(gTft, gSurface, currentLinkBadge(), gFlashBtnIdx, nowMs, false);
+            }
             if (chime) gAudio.playChimeByName(chime);
         }
         gEspNow.sendHelloIfDue(nowMs);
@@ -270,6 +283,8 @@ void loop() {
     if ((nowMs - gLastTouchMs) >= TOUCH_DEBOUNCE_MS && gTft.getTouch(&tx, &ty)) {
         gLastTouchMs = nowMs;
         const int hit = gRenderer.hitTest(static_cast<int16_t>(tx), static_cast<int16_t>(ty));
+        Serial.printf("# CYD touch tx=%u ty=%u hit=%d\n",
+                      static_cast<unsigned>(tx), static_cast<unsigned>(ty), hit);
         if (hit >= 0) {
             handleButtonAction(static_cast<uint8_t>(hit), nowMs);
         } else {
@@ -308,7 +323,12 @@ void loop() {
         handleButtonAction(0, nowMs);
     }
 
-    cyd::updateMoodRgb(gSurface.mood, gEspNow.isQuestionActive(nowMs), nowMs);
-    gRenderer.render(gTft, gSurface, currentLinkBadge(), gFlashBtnIdx, nowMs);
+    const bool identifyActive = gEspNow.isIdentifyActive(nowMs) || core::isIdentifySurface(gSurface);
+    cyd::updateMoodRgb(gSurface.mood, gEspNow.isQuestionActive(nowMs), nowMs, identifyActive);
+    if (identifyActive) {
+        gRenderer.renderIdentifyOverlay(gTft, gSelfMac, gEspNow.slot(), nowMs);
+    } else {
+        gRenderer.render(gTft, gSurface, currentLinkBadge(), gFlashBtnIdx, nowMs);
+    }
     delay(10);
 }

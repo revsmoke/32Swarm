@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { compileA2uiSurface } from "../src/a2uiCatalog.js";
@@ -410,5 +410,65 @@ describe("Phase 25: CYD 2.8\" Mobile AI Commander (A2UI + Audio + Harness + MCP)
       lastAction: { payload?: Record<string, unknown> } | null;
     };
     expect(stAfter.lastAction?.payload).toEqual({ text: "Yes" });
+  });
+
+  it("renders swarm_identify + identify chime, dismisses on Found Me, and returns online on speak", async () => {
+    const dir = makeTempDir();
+    server = createCompanionServer({
+      transport: new MockSwarmTransport({ heartbeatMs: 60000 }), host: "127.0.0.1", port: 0, authToken: "cyd-id-secret",
+      configPath: join(dir, "network.json"), mcpClientsPath: join(dir, "mcp-clients.json"), rosterPath: join(dir, "roster.json"),
+      cydTts: new CydTtsAudioEngine({ synthesizeFn: async () => Buffer.alloc(16, 0x80) }),
+    });
+    const { url } = await server.start();
+    const auth = { Authorization: "Bearer cyd-id-secret" };
+
+    // Before CYD polls -> POST /api/cyd/speak reports online: false
+    const speakOff = await fetch(`${url}/api/cyd/speak`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: "Hello offline" }) });
+    expect(speakOff.status).toBe(200);
+    expect(await speakOff.json()).toMatchObject({ ok: true, online: false });
+
+    const cydMac = "AA:BB:CC:DD:EE:77";
+    server.store.onBoardSeen({ mac: cydMac, role: "satellite", slot: 7, mood: "idle", showingLabel: false, sleeping: false, rssi: -50, uptime: 2000 });
+    expect((await fetch(`${url}/api/cyd/sync?mac=${encodeURIComponent(cydMac)}`, { headers: auth })).status).toBe(200);
+    const speakOn = await fetch(`${url}/api/cyd/speak`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chime: "done" }) });
+    expect(await speakOn.json()).toMatchObject({ ok: true, online: true });
+
+    // Trigger Identify Board on CYD -> swarm_identify + one-shot identify chime
+    expect((await fetch(`${url}/api/boards/${encodeURIComponent(cydMac)}/state`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ identify: true }) })).status).toBe(200);
+    const idSync = (await (await fetch(`${url}/api/cyd/sync?mac=${encodeURIComponent(cydMac)}`, { headers: auth })).json()) as { surfaceId: string; layout: string; title: string; headline: string; chime: string; chimeId: number; buttons: Array<{ id: string; label: string; style: string }> };
+    expect(idSync).toMatchObject({ surfaceId: "swarm_identify", layout: "card", title: "IDENTIFY BOARD", headline: "<< IDENTIFY >>", chime: "identify", buttons: [{ id: "dismiss", label: "Found Me", style: "primary" }] });
+    server.store.setBoardState(server.store.getBoards()[0]!.mac, { mood: "thinking" });
+    expect(((await (await fetch(`${url}/api/cyd/sync?mac=${encodeURIComponent(cydMac)}`, { headers: auth })).json()) as { chimeId: number }).chimeId).toBe(idSync.chimeId);
+
+    // Tapping "Found Me" (dismiss) clears swarm_identify immediately and fires "ack" chime
+    const disRes = await fetch(`${url}/api/cyd/action`, { method: "POST", headers: { "Content-Type": "application/json", ...auth }, body: JSON.stringify({ mac: cydMac, surfaceId: "swarm_identify", actionId: "dismiss" }) });
+    expect(disRes.status).toBe(200);
+    const disBody = (await disRes.json()) as { ok: boolean; handled?: boolean; message?: string; sync: { surfaceId: string; chime: string } };
+    expect(disBody).toMatchObject({ ok: true, handled: true, message: "Identify dismissed" });
+    expect(disBody.sync.surfaceId).not.toBe("swarm_identify");
+    expect(disBody.sync.chime).toBe("ack");
+  });
+
+  it("auto-bumps swarm_identify back to normal surface when identifyUntilMs expires", () => {
+    vi.useFakeTimers();
+    try {
+      const store = new SwarmStore();
+      const harness = new CydAgentHarness({
+        store, questions: new QuestionManager(), roster: new SwarmRosterService({ configPath: join(makeTempDir(), "r.json") }),
+        tts: new CydTtsAudioEngine({ synthesizeFn: async () => Buffer.alloc(8, 0x80) }), dispatch: () => {},
+      });
+      const mac = "AA:BB:CC:DD:EE:88";
+      store.onBoardSeen({ mac, role: "satellite", slot: 7, mood: "idle", showingLabel: false, sleeping: false, rssi: -48, uptime: 1000 });
+      harness.buildSyncPayload({ mac });
+      let bumps = 0;
+      harness.subscribe(() => { bumps += 1; });
+      store.setBoardState(mac, { identify: true });
+      expect(harness.getStatus().activeSurface.surfaceId).toBe("swarm_identify");
+      const beforeExpire = bumps;
+      vi.advanceTimersByTime(6500);
+      expect(bumps).toBeGreaterThan(beforeExpire);
+      expect(harness.getStatus().activeSurface.surfaceId).toBe("swarm_face");
+      harness.dispose();
+    } finally { vi.useRealTimers(); }
   });
 });

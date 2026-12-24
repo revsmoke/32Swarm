@@ -147,18 +147,19 @@ export async function handleCydRoute(
 
     if (pathname === "/api/cyd/speak") {
       const chime = typeof body.chime === "string" ? (body.chime as CydChimeKind) : undefined;
+      const online = ctx.cyd.getStatus().online;
       if (typeof body.text === "string" && body.text.trim()) {
         const resSpeak = await ctx.cyd.speak(body.text, chime);
-        sendJson(req, res, 200, { ok: true, ...resSpeak });
+        sendJson(req, res, 200, { ok: true, online, ...resSpeak });
         return true;
       }
       if (chime && chime !== "none") {
         ctx.cyd.triggerChime(chime);
-        sendJson(req, res, 200, { ok: true, chime, status: ctx.cyd.getStatus() });
+        sendJson(req, res, 200, { ok: true, online, chime, status: ctx.cyd.getStatus() });
         return true;
       }
       const resSpeak = await ctx.cyd.speak(undefined, "chime");
-      sendJson(req, res, 200, { ok: true, ...resSpeak });
+      sendJson(req, res, 200, { ok: true, online, ...resSpeak });
       return true;
     }
 

@@ -12,7 +12,7 @@ import type { QuestionManager } from "./questionManager.js";
 import type { SwarmStore } from "./store.js";
 import type { SwarmRosterService } from "./swarmRoster.js";
 
-export type CydChimeKind = "none" | "alert" | "done" | "question" | "ack" | "chime";
+export type CydChimeKind = "none" | "alert" | "done" | "question" | "ack" | "chime" | "identify";
 
 export interface CydActionEvent {
   mac: string;
@@ -93,6 +93,9 @@ export class CydAgentHarness {
   private audioId = 0;
   private audioLen = 0;
   private lastAlertKey = "";
+  private lastIdentifyKey = "";
+  private dismissedIdentifyKey = "";
+  private identifyTimer: ReturnType<typeof setTimeout> | null = null;
   private lastQuestionId = 0;
   private customOverride: CustomSurfaceOverride | null = null;
   private customTimer: ReturnType<typeof setTimeout> | null = null;
@@ -116,29 +119,49 @@ export class CydAgentHarness {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
-
-  private emit(): void {
-    for (const cb of this.listeners) cb();
-  }
-
-  private bump(): void {
-    this.rev += 1;
-    this.emit();
-  }
+  private emit(): void { for (const cb of this.listeners) cb(); }
+  private bump(): void { this.rev += 1; this.emit(); }
+  private isCydOnline(): boolean { return this.cydLastSeenMs > 0 && this.now() - this.cydLastSeenMs <= CYD_OFFLINE_MS; }
 
   private addCommentary(text: string): void {
     const clean = sanitizeAscii(text.trim(), 96);
-    if (!clean) return;
-    if (this.commentary[0]?.text === clean) return;
+    if (!clean || this.commentary[0]?.text === clean) return;
     this.commentary.unshift({ text: clean, timestampMs: this.now() });
     if (this.commentary.length > MAX_COMMENTARY) this.commentary.length = MAX_COMMENTARY;
   }
 
-  private isCydOnline(): boolean {
-    return this.cydLastSeenMs > 0 && this.now() - this.cydLastSeenMs <= CYD_OFFLINE_MS;
+  private findIdentifiedCydBoard(): BoardRecord | undefined {
+    if (!this.cydMac) return undefined;
+    const b = this.store.getBoard(this.cydMac);
+    return b && b.online && b.identifyUntilMs && b.identifyUntilMs > this.now() ? b : undefined;
+  }
+
+  private clearIdentifyTimer(): void {
+    if (this.identifyTimer) { clearTimeout(this.identifyTimer); this.identifyTimer = null; }
   }
 
   private onSwarmStateChanged(): void {
+    const idBoard = this.findIdentifiedCydBoard();
+    const idKey = idBoard ? `${this.cydMac}:${idBoard.identifyUntilMs}` : "";
+    if (idBoard && idKey !== this.dismissedIdentifyKey) {
+      if (idKey !== this.lastIdentifyKey) {
+        this.lastIdentifyKey = idKey;
+        this.addCommentary(`Identify CYD ${idBoard.mac.slice(-5)}`);
+        this.triggerChime("identify");
+      }
+      this.clearIdentifyTimer();
+      this.identifyTimer = setTimeout(() => {
+        this.identifyTimer = null;
+        this.lastIdentifyKey = "";
+        this.bump();
+      }, Math.max(50, idBoard.identifyUntilMs! - this.now() + 20));
+      this.identifyTimer.unref?.();
+    } else if (!idBoard) {
+      this.lastIdentifyKey = "";
+      this.dismissedIdentifyKey = "";
+      this.clearIdentifyTimer();
+    }
+
     const activeQ = this.questions.getActiveQuestion();
     if (activeQ && activeQ.id !== this.lastQuestionId) {
       this.lastQuestionId = activeQ.id;
@@ -277,27 +300,30 @@ export class CydAgentHarness {
     const onlineCount = this.store.getBoards().filter((b) => b.online).length;
     const badge = `${onlineCount} ONLINE`;
 
+    // 0. Identify Board on this CYD (top priority)
+    const idBoard = this.findIdentifiedCydBoard();
+    if (idBoard && `${this.cydMac}:${idBoard.identifyUntilMs}` !== this.dismissedIdentifyKey) {
+      return compileA2uiSurface({
+        surfaceId: "swarm_identify", layout: "card", title: "IDENTIFY BOARD",
+        badge: this.cydMac.slice(-5), accent: "cyan", mood: "idle",
+        headline: "<< IDENTIFY >>", subtext: `CYD ${this.cydMac}`,
+        body: "Mission Control is locating this CYD Commander.", tiles,
+        buttons: [{ id: "dismiss", label: "Found Me", style: "primary" }],
+      }, this.rev);
+    }
+
     // 1. Active Pending Question (highest priority)
     const activeQ = this.questions.getActiveQuestion();
     if (activeQ) {
       const buttons: CydButton[] = activeQ.options.slice(0, 4).map((opt, idx) => ({
-        id: `opt:${idx}`,
-        label: opt.slice(0, 14),
-        style: idx === 0 ? "success" : "secondary",
+        id: `opt:${idx}`, label: opt.slice(0, 14), style: idx === 0 ? "success" : "secondary",
       }));
       if (buttons.length < 4) buttons.push({ id: "cancel", label: "Cancel", style: "danger" });
       return compileA2uiSurface({
-        surfaceId: "swarm_question",
-        layout: "card",
-        title: "SWARM QUESTION",
+        surfaceId: "swarm_question", layout: "card", title: "SWARM QUESTION",
         badge: `${Math.max(1, Math.ceil((activeQ.expiresAtMs - this.now()) / 1000))}s`,
-        mood: "needs_input",
-        accent: "amber",
-        headline: `? ${activeQ.prompt}`,
-        subtext: `Target: ${activeQ.target}`,
-        body: "Tap an option below to answer immediately.",
-        tiles,
-        buttons,
+        mood: "needs_input", accent: "amber", headline: `? ${activeQ.prompt}`,
+        subtext: `Target: ${activeQ.target}`, body: "Tap an option below to answer immediately.", tiles, buttons,
       }, this.rev);
     }
 
@@ -311,16 +337,11 @@ export class CydAgentHarness {
     if (alertBoard) {
       const who = alertBoard.label || `Face #${alertBoard.slot}`;
       return compileA2uiSurface({
-        surfaceId: "swarm_alert",
-        layout: "card",
+        surfaceId: "swarm_alert", layout: "card",
         title: alertBoard.mood === "error" ? "SWARM ERROR" : "INPUT NEEDED",
-        badge: `#${alertBoard.slot}`,
-        mood: alertBoard.mood,
-        accent: moodToAccent(alertBoard.mood),
+        badge: `#${alertBoard.slot}`, mood: alertBoard.mood, accent: moodToAccent(alertBoard.mood),
         headline: `${who} ${alertBoard.mood === "error" ? "Error" : "Waiting"}`,
-        subtext: alertBoard.subtext || "Tap ACK to clear alert",
-        body: this.summarizeSwarm(),
-        tiles,
+        subtext: alertBoard.subtext || "Tap ACK to clear alert", body: this.summarizeSwarm(), tiles,
         buttons: [
           { id: "ack_alert", label: "ACK Alert", style: "success" },
           { id: "overview", label: "Overview", style: "secondary" },
@@ -397,7 +418,7 @@ export class CydAgentHarness {
     surfaceId: string;
     actionId: string;
     payload?: Record<string, unknown>;
-  }): Promise<{ ok: true; action: CydActionEvent; sync: CydSyncPayload }> {
+  }): Promise<{ ok: true; action: CydActionEvent; sync: CydSyncPayload; handled?: boolean; message?: string }> {
     const normMac = normalizeMac(input.mac) ?? (this.cydMac || "HUD");
     if (normMac !== "HUD") {
       this.cydMac = normMac;
@@ -411,6 +432,15 @@ export class CydAgentHarness {
       timestampMs: this.now(),
     };
     this.lastAction = event;
+
+    if (event.surfaceId === "swarm_identify" && event.actionId === "dismiss") {
+      const idBoard = this.findIdentifiedCydBoard();
+      if (idBoard) this.dismissedIdentifyKey = `${this.cydMac}:${idBoard.identifyUntilMs}`;
+      this.clearIdentifyTimer();
+      this.triggerChime("ack");
+      this.bump();
+      return { ok: true, handled: true, message: "Identify dismissed", action: event, sync: this.buildSyncPayload({ mac: normMac === "HUD" ? undefined : normMac }) };
+    }
 
     const activeQ = this.questions.getActiveQuestion();
     if (activeQ && (event.surfaceId === "swarm_question" || event.actionId.startsWith("opt:") || event.actionId === "cancel")) {
@@ -434,48 +464,30 @@ export class CydAgentHarness {
       }
       this.addCommentary("Alert acknowledged from CYD Commander.");
       this.triggerChime("ack");
-    } else if (event.actionId === "overview") {
-      this.view = "overview";
-      this.bump();
-    } else if (event.actionId === "face") {
-      this.view = "face";
-      this.bump();
-    } else if (event.actionId === "all_idle") {
+    } else if (event.actionId === "overview") { this.view = "overview"; this.bump(); }
+    else if (event.actionId === "face") { this.view = "face"; this.bump(); }
+    else if (event.actionId === "all_idle") {
       this.dispatch(this.store.clearAllBoards());
       this.addCommentary("Reset all boards to idle from CYD.");
       this.triggerChime("done");
-    } else if (event.actionId === "speak") {
-      await this.speak(this.summarizeSwarm(), "chime").catch(() => {});
-    } else if (event.actionId === "mute") {
-      this.muted = !this.muted;
-      this.bump();
-    }
+    } else if (event.actionId === "speak") { await this.speak(this.summarizeSwarm(), "chime").catch(() => {}); }
+    else if (event.actionId === "mute") { this.muted = !this.muted; this.bump(); }
 
     return { ok: true, action: event, sync: this.buildSyncPayload({ mac: normMac === "HUD" ? undefined : normMac }) };
   }
 
   getStatus(): CydCommanderStatus {
-    const online = this.isCydOnline();
     return {
-      online,
-      mac: this.cydMac,
-      rssi: this.cydRssi,
-      lastSeenMs: this.cydLastSeenMs,
-      view: this.view,
-      muted: this.muted,
-      voiceEnabled: this.voiceEnabled,
-      chimesEnabled: this.chimesEnabled,
-      chimeId: this.chimeId,
-      chime: this.chime,
-      audioId: this.audioId,
-      audioLen: this.audioLen,
-      activeSurface: this.buildActiveSurface(),
-      commentary: [...this.commentary],
+      online: this.isCydOnline(), mac: this.cydMac, rssi: this.cydRssi, lastSeenMs: this.cydLastSeenMs,
+      view: this.view, muted: this.muted, voiceEnabled: this.voiceEnabled, chimesEnabled: this.chimesEnabled,
+      chimeId: this.chimeId, chime: this.chime, audioId: this.audioId, audioLen: this.audioLen,
+      activeSurface: this.buildActiveSurface(), commentary: [...this.commentary],
       lastAction: this.lastAction ? { ...this.lastAction } : null,
     };
   }
 
   dispose(): void {
+    this.clearIdentifyTimer();
     this.clearCustomSurface(null);
     for (const unsub of this.unsubs) unsub();
     this.unsubs.length = 0;

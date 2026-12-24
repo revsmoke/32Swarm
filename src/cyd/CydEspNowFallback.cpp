@@ -148,6 +148,8 @@ bool CydEspNowFallback::answerActiveQuestion(uint8_t optionIndex, uint32_t nowMs
     question_.clear(qid);
     broadcastQuestionReliably(core::buildQuestionAnswerPacket(node_.selfMac(), qid, optionIndex, opt));
     ++rev_;
+    lastSnap_ = makeSnapshot(nowMs, lastSnap_.muted);
+    hasLastSnap_ = true;
     return true;
 }
 
@@ -157,15 +159,50 @@ bool CydEspNowFallback::cancelActiveQuestion(uint32_t nowMs) {
     question_.clear(qid);
     broadcastQuestionReliably(core::buildQuestionAnswerPacket(node_.selfMac(), qid, core::QUESTION_CANCEL_INDEX, ""));
     ++rev_;
+    lastSnap_ = makeSnapshot(nowMs, lastSnap_.muted);
+    hasLastSnap_ = true;
     return true;
+}
+
+bool CydEspNowFallback::dismissActiveMicroMessage(uint32_t nowMs, bool muted,
+                                                  core::A2uiSurfaceState& outSurface) {
+    if (!node_.isMicroMessageActive(nowMs)) return false;
+    node_.dismissMicroMessage();
+    ++rev_;
+    rebuildSurface(nowMs, muted, outSurface);
+    lastSnap_ = makeSnapshot(nowMs, muted);
+    hasLastSnap_ = true;
+    return true;
+}
+
+core::CydEspNowSnapshot CydEspNowFallback::makeSnapshot(uint32_t nowMs, bool muted) const {
+    core::CydEspNowSnapshot s{};
+    s.mood = node_.mood();
+    core::copyCString(node_.label(), s.label, sizeof(s.label));
+    core::copyCString(node_.subtext(), s.subtext, sizeof(s.subtext));
+    s.msgActive = node_.isMicroMessageActive(nowMs);
+    if (s.msgActive) {
+        core::copyCString(node_.microMsgTitle(), s.msgTitle, sizeof(s.msgTitle));
+        core::copyCString(node_.microMsgText(), s.msgText, sizeof(s.msgText));
+    }
+    s.identifyActive = node_.isIdentifyActive(nowMs);
+    s.questionActive = question_.isActive(nowMs);
+    s.questionRemSec = s.questionActive ? question_.remainingSeconds(nowMs) : 0u;
+    s.muted = muted;
+    s.hasTraffic = hasTraffic_;
+    return s;
 }
 
 bool CydEspNowFallback::pollPackets(uint32_t nowMs, bool muted,
                                     core::A2uiSurfaceState& outSurface,
                                     const char*& outChime) {
     outChime = nullptr;
-    bool changed = false;
-    if (question_.checkExpiry(nowMs)) changed = true;
+    node_.checkConductorTimeout(nowMs);
+    question_.checkExpiry(nowMs);
+
+    const bool prevIdentify = hasLastSnap_ && lastSnap_.identifyActive;
+    const bool prevMsg = hasLastSnap_ && lastSnap_.msgActive;
+    const core::SwarmMood prevMood = hasLastSnap_ ? lastSnap_.mood : node_.mood();
 
     RxItem item;
     while (popRx(item)) {
@@ -178,36 +215,37 @@ bool CydEspNowFallback::pollPackets(uint32_t nowMs, bool muted,
                 if (question_.ask(pkt.swarmTick, pkt.label, pkt.subtext, pkt.uptimeMs, nowMs)) {
                     hasTraffic_ = true;
                     outChime = "question";
-                    changed = true;
                 }
             }
         } else if (type == core::SwarmMsgType::QuestionClear) {
-            if (question_.isActive(nowMs)) {
-                question_.clear(pkt.swarmTick);
-                changed = true;
-            }
+            hasTraffic_ = true;
+            question_.clear(pkt.swarmTick);
         } else if (type == core::SwarmMsgType::StateUpdate || type == core::SwarmMsgType::ConductorBeacon) {
-            const bool wasMsg = node_.isMicroMessageActive(nowMs);
-            const core::SwarmMood prevMood = node_.mood();
             if (node_.handleIncomingPacket(pkt, item.rssi, nowMs)) {
                 hasTraffic_ = true;
-                changed = true;
-                if (!wasMsg && node_.isMicroMessageActive(nowMs)) {
-                    outChime = "alert";
-                } else if (node_.mood() != prevMood) {
-                    if (node_.mood() == core::SwarmMood::NeedsInput) outChime = "alert";
-                    else if (node_.mood() == core::SwarmMood::Done) outChime = "done";
-                    else if (node_.mood() == core::SwarmMood::Error) outChime = "error";
-                }
             }
         }
     }
 
-    if (changed) {
+    const core::CydEspNowSnapshot after = makeSnapshot(nowMs, muted);
+    if (!prevIdentify && after.identifyActive) {
+        outChime = "identify";
+    } else if (!outChime && !prevMsg && after.msgActive) {
+        outChime = "alert";
+    } else if (!outChime && hasLastSnap_ && after.mood != prevMood) {
+        if (after.mood == core::SwarmMood::NeedsInput) outChime = "alert";
+        else if (after.mood == core::SwarmMood::Done) outChime = "done";
+        else if (after.mood == core::SwarmMood::Error) outChime = "error";
+    }
+
+    if (hasTraffic_ && (!hasLastSnap_ || core::hasCydVisibleChange(lastSnap_, after))) {
         ++rev_;
         rebuildSurface(nowMs, muted, outSurface);
+        lastSnap_ = after;
+        hasLastSnap_ = true;
+        return true;
     }
-    return changed;
+    return false;
 }
 
 void CydEspNowFallback::rebuildSurface(uint32_t nowMs, bool muted, core::A2uiSurfaceState& out) {

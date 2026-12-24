@@ -81,10 +81,10 @@ public:
         }
         {
             auto cfg = touch_.config();
-            cfg.x_min = 300;
-            cfg.x_max = 3900;
-            cfg.y_min = 200;
-            cfg.y_max = 3800;
+            cfg.x_min = 240;
+            cfg.x_max = 3800;
+            cfg.y_min = 3700;
+            cfg.y_max = 200;
             cfg.pin_int = PIN_TOUCH_IRQ;
             cfg.bus_shared = false;
             cfg.offset_rotation = 0;
@@ -126,7 +126,13 @@ inline bool isBootButtonHigh() {
     return digitalRead(PIN_BTN_BOOT) == HIGH;
 }
 
-inline void updateMoodRgb(core::SwarmMood mood, bool questionActive, uint32_t nowMs) {
+inline void updateMoodRgb(core::SwarmMood mood, bool questionActive,
+                          uint32_t nowMs, bool identifyActive = false) {
+    if (identifyActive) {
+        const bool on = (((nowMs / 120u) % 2u) == 0u);
+        setRgbLed(on, on, on); // bright white strobe
+        return;
+    }
     if (questionActive) {
         const bool pulse = ((nowMs % 900u) < 200u);
         setRgbLed(pulse, pulse, false); // amber pulse

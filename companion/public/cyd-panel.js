@@ -192,6 +192,27 @@ function drawCydCanvas(canvas, surface, nowMs) {
   }
 }
 
+function scrollIntoViewAsync(element, options, scroller = window) {
+  const result = element.scrollIntoView(options);
+  if (result instanceof Promise) return result;
+  return new Promise((resolve) => {
+    let timeoutId;
+    const finish = () => {
+      clearTimeout(timeoutId);
+      scroller.removeEventListener("scrollend", finish);
+      scroller.removeEventListener("scroll", onScroll);
+      resolve();
+    };
+    const onScroll = () => {
+      clearTimeout(timeoutId);
+      timeoutId = setTimeout(finish, 100);
+    };
+    scroller.addEventListener("scrollend", finish, { once: true });
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    timeoutId = setTimeout(finish, 100);
+  });
+}
+
 export function initCydPanel() {
   const statusBadge = document.getElementById("cyd-status-badge");
   const rssiMeta = document.getElementById("cyd-rssi-meta");
@@ -206,12 +227,15 @@ export function initCydPanel() {
   const chimesBtn = document.getElementById("cyd-chimes-btn");
   const demoBtn = document.getElementById("cyd-demo-a2ui-btn");
   const clearBtn = document.getElementById("cyd-clear-a2ui-btn");
+  const wifiHintEl = document.getElementById("cyd-wifi-hint");
+  const jumpWifiEl = document.getElementById("cyd-jump-wifi");
   const feedbackEl = document.getElementById("cyd-feedback");
 
   if (!canvas || !touchActionsEl) return { sync() {}, draw() {} };
 
   let current = null;
   let renderedButtonsKey = "";
+  let wifiScrollId = 0;
 
   function setFeedback(text, kind = "info") {
     if (!feedbackEl) return;
@@ -255,6 +279,9 @@ export function initCydPanel() {
     if (chimesBtn) {
       chimesBtn.textContent = cydStatus.chimesEnabled ? "Chimes: On" : "Chimes: Off";
       chimesBtn.setAttribute("aria-pressed", String(Boolean(cydStatus.chimesEnabled)));
+    }
+    if (wifiHintEl) {
+      wifiHintEl.hidden = Boolean(cydStatus.online);
     }
 
     const surf = cydStatus.activeSurface;
@@ -306,7 +333,11 @@ export function initCydPanel() {
     void postJson("/api/cyd/speak", text ? { text, chime: "chime" } : { chime: "chime" })
       .then((d) => {
         if (speakInput) speakInput.value = "";
-        setFeedback(`Queued speech #${d.audioId || 0} (${d.audioLen || 0} B PCM)`, "ok");
+        const online = d.online ?? Boolean(current?.online);
+        const msg = online
+          ? `Playing speech #${d.audioId || 0} on CYD speaker (${d.audioLen || 0} B PCM)`
+          : `Queued speech #${d.audioId || 0} (${d.audioLen || 0} B PCM) — CYD is offline on Wi-Fi; push Wi-Fi credentials in Wi-Fi & Tailscale Admin below so it plays aloud.`;
+        setFeedback(msg, "ok");
       })
       .catch((err) => setFeedback(err.message, "err"))
       .finally(() => { if (speakBtn) speakBtn.disabled = false; });
@@ -314,8 +345,25 @@ export function initCydPanel() {
 
   chimeBtn?.addEventListener("click", () => {
     void postJson("/api/cyd/speak", { chime: "done" })
-      .then(() => setFeedback("Sent test chime to CYD speaker", "ok"))
+      .then((d) => {
+        const online = d.online ?? Boolean(current?.online);
+        const msg = online
+          ? "Sent test chime to CYD speaker"
+          : "Queued test chime — CYD is offline on Wi-Fi; push Wi-Fi credentials in Wi-Fi & Tailscale Admin below to hear it on the speaker.";
+        setFeedback(msg, "ok");
+      })
       .catch((err) => setFeedback(err.message, "err"));
+  });
+
+  jumpWifiEl?.addEventListener("click", async (e) => {
+    const netPanel = document.getElementById("network-panel");
+    if (!netPanel) return;
+    e.preventDefault();
+    const scrollId = ++wifiScrollId;
+    await scrollIntoViewAsync(netPanel, { behavior: "smooth", block: "start" });
+    if (scrollId !== wifiScrollId) return;
+    const netHeading = netPanel.querySelector("h2");
+    if (netHeading instanceof HTMLElement) netHeading.focus({ preventScroll: true });
   });
 
   voiceBtn?.addEventListener("click", () => {

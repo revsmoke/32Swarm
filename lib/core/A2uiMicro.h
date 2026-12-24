@@ -94,4 +94,36 @@ size_t formatCydActionJson(char* out, size_t outSize,
                            const char* actionId,
                            const char* payload);
 
+struct CydEspNowSnapshot {
+    SwarmMood mood = SwarmMood::Idle;
+    char label[SWARM_LABEL_SIZE] = "";
+    char subtext[SWARM_SUBTEXT_SIZE] = "";
+    bool msgActive = false;
+    char msgTitle[SWARM_LABEL_SIZE] = "";
+    char msgText[SWARM_SUBTEXT_SIZE] = "";
+    bool identifyActive = false;
+    bool questionActive = false;
+    uint32_t questionRemSec = 0;
+    bool muted = false;
+    bool hasTraffic = false;
+};
+
+enum class CydRedrawKind : uint8_t {
+    None = 0,
+    FaceOnly = 1,
+    ButtonsOnly = 2,
+    Full = 3
+};
+
+bool hasCydVisibleChange(const CydEspNowSnapshot& prev, const CydEspNowSnapshot& next);
+
+CydRedrawKind computeCydRedrawKind(bool forceFull,
+                                   uint32_t rev, uint32_t lastRev,
+                                   A2uiLayout layout, A2uiLayout lastLayout,
+                                   const char* badge, const char* lastBadge,
+                                   int8_t flashIdx, int8_t lastFlashIdx,
+                                   bool animDue);
+
+bool isIdentifySurface(const A2uiSurfaceState& surface);
+
 } // namespace core

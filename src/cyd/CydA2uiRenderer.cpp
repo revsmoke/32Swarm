@@ -40,7 +40,31 @@ void CydA2uiRenderer::begin(cyd::CydLgfx& tft) {
     tft.setRotation(1); // 320x240 landscape
     tft.setBrightness(235);
     tft.fillScreen(cydface::COL_BG);
+
+    faceSprite_.setColorDepth(16);
+    faceSpriteReady_ = (faceSprite_.createSprite(132, 102) != nullptr);
+    miniFaceSprite_.setColorDepth(16);
+    miniFaceSpriteReady_ = (miniFaceSprite_.createSprite(66, 52) != nullptr);
+
     lastRev_ = 0xFFFFFFFFu;
+    inIdentify_ = false;
+}
+
+void CydA2uiRenderer::drawFaceBuffered(cyd::CydLgfx& tft, core::SwarmMood mood,
+                                       int x, int y, int w, int h, uint32_t nowMs) {
+    if (w == 132 && h == 102 && faceSpriteReady_) {
+        faceSprite_.fillScreen(cydface::COL_BG);
+        cydface::drawSuperFace(faceSprite_, mood, 0, 0, w, h, nowMs);
+        faceSprite_.pushSprite(&tft, x, y);
+        return;
+    }
+    if (w == 66 && h == 52 && miniFaceSpriteReady_) {
+        miniFaceSprite_.fillScreen(cydface::COL_BG);
+        cydface::drawSuperFace(miniFaceSprite_, mood, 0, 0, w, h, nowMs);
+        miniFaceSprite_.pushSprite(&tft, x, y);
+        return;
+    }
+    cydface::drawSuperFace(tft, mood, x, y, w, h, nowMs);
 }
 
 int CydA2uiRenderer::hitTest(int16_t tx, int16_t ty) const {
@@ -97,7 +121,7 @@ void CydA2uiRenderer::drawTopBar(cyd::CydLgfx& tft, const core::A2uiSurfaceState
 
 void CydA2uiRenderer::drawFaceLayout(cyd::CydLgfx& tft, const core::A2uiSurfaceState& s,
                                      uint32_t accent, uint32_t nowMs) {
-    cydface::drawSuperFace(tft, s.mood, 8, 30, 132, 102, nowMs);
+    drawFaceBuffered(tft, s.mood, 8, 30, 132, 102, nowMs);
 
     tft.fillRoundRect(148, 30, 164, 102, 8, cydface::COL_PANEL);
     tft.drawRoundRect(148, 30, 164, 102, 8, cydface::COL_BORDER);
@@ -144,7 +168,7 @@ void CydA2uiRenderer::drawFaceLayout(cyd::CydLgfx& tft, const core::A2uiSurfaceS
 
 void CydA2uiRenderer::drawCardLayout(cyd::CydLgfx& tft, const core::A2uiSurfaceState& s,
                                      uint32_t accent, uint32_t nowMs) {
-    cydface::drawSuperFace(tft, s.mood, 8, 30, 66, 52, nowMs);
+    drawFaceBuffered(tft, s.mood, 8, 30, 66, 52, nowMs);
 
     tft.fillRoundRect(82, 30, 230, 52, 8, cydface::COL_PANEL);
     tft.drawRoundRect(82, 30, 230, 52, 8, accent);
@@ -257,6 +281,63 @@ void CydA2uiRenderer::drawButtons(cyd::CydLgfx& tft, const core::A2uiSurfaceStat
     }
 }
 
+void CydA2uiRenderer::drawIdentifyPulse(cyd::CydLgfx& tft, bool brightPhase) {
+    const uint32_t borderCol = brightPhase ? cydface::COL_WHITE : cydface::COL_CYAN;
+    for (int i = 0; i < 6; ++i) {
+        tft.drawRect(i, i, core::CYD_SCREEN_W - i * 2, core::CYD_SCREEN_H - i * 2, borderCol);
+    }
+    const uint32_t pillBg = brightPhase ? cydface::COL_CYAN : cydface::COL_PANEL;
+    const uint32_t pillFg = brightPhase ? cydface::COL_BG : cydface::COL_WHITE;
+    tft.fillRoundRect(46, 178, 228, 36, 8, pillBg);
+    tft.drawRoundRect(46, 178, 228, 36, 8, borderCol);
+    tft.setTextSize(2);
+    tft.setTextColor(pillFg, pillBg);
+    tft.drawCenterString("<< IDENTIFY >>", core::CYD_SCREEN_W / 2, 189);
+}
+
+void CydA2uiRenderer::renderIdentifyOverlay(cyd::CydLgfx& tft,
+                                            const uint8_t selfMac[6],
+                                            uint8_t slot,
+                                            uint32_t nowMs) {
+    if (!inIdentify_) {
+        inIdentify_ = true;
+        buttonCount_ = 0;
+        identifyPulsePhase_ = true;
+        lastIdentifyPulseMs_ = nowMs;
+
+        tft.fillScreen(cydface::COL_BG);
+        tft.setTextSize(2);
+        tft.setTextColor(cydface::COL_CYAN, cydface::COL_BG);
+        tft.drawCenterString("CYD 2.8\" COMMANDER", core::CYD_SCREEN_W / 2, 24);
+
+        char macStr[18] = "00:00:00:00:00:00";
+        if (selfMac) core::macToString(selfMac, macStr, sizeof(macStr));
+        // Highlight last 2 octets as "F4:EC" in huge font
+        tft.setTextSize(4);
+        tft.setTextColor(cydface::COL_WHITE, cydface::COL_BG);
+        tft.drawCenterString(macStr + 12, core::CYD_SCREEN_W / 2, 72);
+
+        char sub[32];
+        if (slot > 0u) {
+            std::snprintf(sub, sizeof(sub), "#%u  %s", static_cast<unsigned>(slot), macStr);
+        } else {
+            core::copyCString(macStr, sub, sizeof(sub));
+        }
+        tft.setTextSize(1);
+        tft.setTextColor(cydface::COL_MUTED, cydface::COL_BG);
+        tft.drawCenterString(sub, core::CYD_SCREEN_W / 2, 134);
+
+        drawIdentifyPulse(tft, true);
+        return;
+    }
+
+    if ((nowMs - lastIdentifyPulseMs_) >= 180u) {
+        lastIdentifyPulseMs_ = nowMs;
+        identifyPulsePhase_ = !identifyPulsePhase_;
+        drawIdentifyPulse(tft, identifyPulsePhase_);
+    }
+}
+
 void CydA2uiRenderer::render(cyd::CydLgfx& tft,
                              const core::A2uiSurfaceState& surface,
                              const char* linkBadge,
@@ -264,15 +345,19 @@ void CydA2uiRenderer::render(cyd::CydLgfx& tft,
                              uint32_t nowMs,
                              bool forceFull) {
     const char* badge = linkBadge ? linkBadge : "";
-    const bool needFull = forceFull ||
-                          (surface.rev != lastRev_) ||
-                          (surface.layout != lastLayout_) ||
-                          (flashButtonIdx != lastFlashIdx_) ||
-                          (std::strcmp(badge, lastLinkBadge_) != 0);
+    if (inIdentify_) {
+        inIdentify_ = false;
+        forceFull = true;
+    }
+
+    const bool animDue = (nowMs - lastAnimMs_) >= 125u;
+    const auto kind = core::computeCydRedrawKind(
+        forceFull, surface.rev, lastRev_, surface.layout, lastLayout_,
+        badge, lastLinkBadge_, flashButtonIdx, lastFlashIdx_, animDue);
 
     const uint32_t accent = cydface::accentHex(surface.accent);
 
-    if (needFull) {
+    if (kind == core::CydRedrawKind::Full) {
         tft.fillScreen(cydface::COL_BG);
         drawTopBar(tft, surface, badge, accent);
         if (surface.layout == core::A2uiLayout::Overview) {
@@ -292,13 +377,18 @@ void CydA2uiRenderer::render(cyd::CydLgfx& tft,
         return;
     }
 
-    // Flicker-free incremental face animation at ~8 FPS
-    if ((nowMs - lastAnimMs_) >= 125u) {
+    if (kind == core::CydRedrawKind::ButtonsOnly) {
+        drawButtons(tft, surface, accent, flashButtonIdx);
+        lastFlashIdx_ = flashButtonIdx;
+        return;
+    }
+
+    if (kind == core::CydRedrawKind::FaceOnly) {
         lastAnimMs_ = nowMs;
         if (surface.layout == core::A2uiLayout::Face) {
-            cydface::drawSuperFace(tft, surface.mood, 8, 30, 132, 102, nowMs);
+            drawFaceBuffered(tft, surface.mood, 8, 30, 132, 102, nowMs);
         } else if (surface.layout == core::A2uiLayout::Card) {
-            cydface::drawSuperFace(tft, surface.mood, 8, 30, 66, 52, nowMs);
+            drawFaceBuffered(tft, surface.mood, 8, 30, 66, 52, nowMs);
         }
     }
 }

@@ -48,7 +48,7 @@ export function registerSwarmCydTools(server: McpServer, deps: SwarmMcpDeps): vo
         components: z.array(AnyObj).optional(),
         dataModel: AnyObj.optional(),
         speak: z.string().max(140).optional(),
-        chime: z.enum(["none", "alert", "done", "question", "ack", "chime"]).optional(),
+        chime: z.enum(["none", "alert", "done", "question", "ack", "chime", "identify"]).optional(),
         ttlMs: z.number().int().min(3000).max(300000).optional(),
         waitForAction: z.boolean().optional(),
         clear: z.boolean().optional(),
@@ -92,7 +92,7 @@ export function registerSwarmCydTools(server: McpServer, deps: SwarmMcpDeps): vo
       description: "Synthesizes a short message to 8 kHz PCM and plays it aloud on the CYD GPIO 26 speaker (and/or triggers a chime).",
       inputSchema: {
         text: z.string().max(140).optional().describe("Message to speak aloud (defaults to live swarm briefing)"),
-        chime: z.enum(["none", "alert", "done", "question", "ack", "chime"]).optional(),
+        chime: z.enum(["none", "alert", "done", "question", "ack", "chime", "identify"]).optional(),
       },
       outputSchema: {
         ok: z.boolean(),
