@@ -4,8 +4,17 @@ import {
   type CydA2uiSurface,
   type CydTile,
 } from "./a2uiCatalog.js";
-import { buildCommanderSurface } from "./cydSurfaceBuilder.js";
+import { buildCommanderSurface, type CydView } from "./cydSurfaceBuilder.js";
 import type { CydTtsAudioEngine } from "./cydTtsAudio.js";
+import {
+  buildSwarmSummary,
+  clampSpeakerGain,
+  collectSwarmTiles,
+  executeDetailAction,
+  mutateCustomSurfaceWidget,
+  parseTogglePayload,
+  type InspectedTarget,
+} from "./cydWidgetActions.js";
 import { normalizeMac, sanitizeAscii, type BoardRecord, type DaemonCommand } from "./protocol.js";
 import type { QuestionManager } from "./questionManager.js";
 import type { SwarmStore } from "./store.js";
@@ -22,40 +31,24 @@ export interface CydActionEvent {
 }
 
 export interface CydSyncPayload extends CydA2uiSurface {
-  ok: true;
-  chimeId: number;
-  chime: CydChimeKind;
-  audioId: number;
-  audioLen: number;
-  muted: boolean;
-  calibrateSeq: number;
+  ok: true; chimeId: number; chime: CydChimeKind; audioId: number; audioLen: number;
+  muted: boolean; speakerGain: number; calibrateSeq: number;
 }
 
 export interface CydCommanderStatus {
-  online: boolean;
-  mac: string;
-  rssi: number;
-  lastSeenMs: number;
-  view: "face" | "overview";
-  muted: boolean;
-  voiceEnabled: boolean;
-  chimesEnabled: boolean;
-  chimeId: number;
-  chime: CydChimeKind;
-  audioId: number;
-  audioLen: number;
-  calibrateSeq: number;
+  online: boolean; mac: string; rssi: number; lastSeenMs: number; view: CydView;
+  muted: boolean; voiceEnabled: boolean; chimesEnabled: boolean;
+  chimeId: number; chime: CydChimeKind; audioId: number; audioLen: number;
+  speakerGain: number; calibrateSeq: number;
   activeSurface: CydA2uiSurface;
   commentary: Array<{ text: string; timestampMs: number }>;
   lastAction: CydActionEvent | null;
 }
 
 export interface CydHarnessDeps {
-  store: SwarmStore;
-  questions: QuestionManager;
-  roster: SwarmRosterService;
-  tts: CydTtsAudioEngine;
-  dispatch: (cmd: DaemonCommand) => void;
+  store: SwarmStore; questions: QuestionManager; roster: SwarmRosterService;
+  tts: CydTtsAudioEngine; dispatch: (cmd: DaemonCommand) => void;
+  isDemoRunning?: () => boolean; setDemoRunning?: (running: boolean) => void;
   now?: () => number;
 }
 
@@ -74,6 +67,8 @@ export class CydAgentHarness {
   private readonly roster: SwarmRosterService;
   private readonly tts: CydTtsAudioEngine;
   private readonly dispatch: (cmd: DaemonCommand) => void;
+  private readonly isDemoRunning: () => boolean;
+  private readonly setDemoRunning: (running: boolean) => void;
   private readonly now: () => number;
   private readonly listeners = new Set<() => void>();
   private readonly unsubs: Array<() => void> = [];
@@ -82,7 +77,8 @@ export class CydAgentHarness {
   private cydMac = "";
   private cydRssi = 0;
   private cydLastSeenMs = 0;
-  private view: "face" | "overview" = "face";
+  private view: CydView = "face";
+  private inspectedTarget: InspectedTarget | null = null;
   private muted = false;
   private voiceEnabled = true;
   private chimesEnabled = true;
@@ -90,6 +86,7 @@ export class CydAgentHarness {
   private chime: CydChimeKind = "none";
   private audioId = 0;
   private audioLen = 0;
+  private speakerGain = 55;
   private calibrateSeq = 0;
   private lastAlertKey = "";
   private lastIdentifyKey = "";
@@ -108,6 +105,8 @@ export class CydAgentHarness {
     this.roster = deps.roster;
     this.tts = deps.tts;
     this.dispatch = deps.dispatch;
+    this.isDemoRunning = deps.isDemoRunning ?? (() => false);
+    this.setDemoRunning = deps.setDemoRunning ?? (() => {});
     this.now = deps.now ?? (() => Date.now());
     this.lastSurfaceKey = this.surfaceFingerprint(this.buildActiveSurface());
 
@@ -212,36 +211,11 @@ export class CydAgentHarness {
   }
 
   private collectTiles(): CydTile[] {
-    const tiles: CydTile[] = [];
-    for (const b of this.store.getBoards()) {
-      if (!b.online && !b.label && b.mood === "idle") continue;
-      tiles.push({ slot: b.slot, label: (b.label || `Face #${b.slot}`).slice(0, 12), mood: b.mood });
-      if (tiles.length >= 8) break;
-    }
-    if (tiles.length < 8) {
-      for (const s of this.store.getVirtualSessions()) {
-        tiles.push({ slot: 0, label: (s.label || "Virtual").slice(0, 12), mood: s.mood });
-        if (tiles.length >= 8) break;
-      }
-    }
-    return tiles;
+    return collectSwarmTiles(this.store);
   }
 
   summarizeSwarm(): string {
-    const online = this.store.getBoards().filter((b) => b.online);
-    const activeQ = this.questions.getActiveQuestion();
-    if (activeQ) return `Pending question: ${activeQ.prompt}. Options: ${activeQ.options.join(", ")}.`;
-    const alerts = online.filter((b) => b.mood === "needs_input" || b.mood === "error");
-    const busy = online.filter((b) => b.mood === "coding" || b.mood === "thinking");
-    if (alerts.length > 0) {
-      const a = alerts[0]!;
-      return `${a.label || `Face ${a.slot}`} needs attention. ${online.length} faces online.`;
-    }
-    if (busy.length > 0) {
-      const names = busy.slice(0, 2).map((b) => b.label || `Face ${b.slot}`).join(" and ");
-      return `${online.length} faces online. ${names} active, zero alerts.`;
-    }
-    return `${online.length} swarm faces online and ready. Zero alerts.`;
+    return buildSwarmSummary(this.store, this.questions);
   }
 
   triggerChime(kind: CydChimeKind): void {
@@ -266,11 +240,17 @@ export class CydAgentHarness {
     return this.tts.getClip(id)?.pcm;
   }
 
-  updateSettings(patch: { voiceEnabled?: boolean; chimesEnabled?: boolean; muted?: boolean; view?: "face" | "overview" }): void {
+  updateSettings(patch: { voiceEnabled?: boolean; chimesEnabled?: boolean; muted?: boolean; view?: CydView; speakerGain?: number }): void {
     if (typeof patch.voiceEnabled === "boolean") this.voiceEnabled = patch.voiceEnabled;
     if (typeof patch.chimesEnabled === "boolean") this.chimesEnabled = patch.chimesEnabled;
     if (typeof patch.muted === "boolean") this.muted = patch.muted;
-    if (patch.view === "face" || patch.view === "overview") this.view = patch.view;
+    if (patch.view === "face" || patch.view === "overview" || patch.view === "feed" || patch.view === "widgets") {
+      this.view = patch.view;
+      this.inspectedTarget = null;
+    }
+    if (typeof patch.speakerGain === "number" && Number.isFinite(patch.speakerGain)) {
+      this.speakerGain = Math.max(25, Math.min(70, Math.round(patch.speakerGain)));
+    }
     this.bump();
   }
 
@@ -328,19 +308,21 @@ export class CydAgentHarness {
       rawIdBoard && `${this.cydMac}:${rawIdBoard.identifyUntilMs}` !== this.dismissedIdentifyKey
         ? rawIdBoard
         : undefined;
+    const inspectedBoard =
+      this.inspectedTarget?.kind === "board" ? this.store.getBoard(this.inspectedTarget.id) : undefined;
+    const inspectedVirtual =
+      this.inspectedTarget?.kind === "virtual"
+        ? this.store.getVirtualSessions().find((s) => s.sessionId === this.inspectedTarget!.id)
+        : undefined;
     return buildCommanderSurface({
-      rev: this.rev,
-      nowMs: this.now(),
-      cydMac: this.cydMac,
-      view: this.view,
-      muted: this.muted,
-      voiceEnabled: this.voiceEnabled,
-      tiles,
-      onlineBoards,
-      hasNonIdle,
+      rev: this.rev, nowMs: this.now(), cydMac: this.cydMac, view: this.view,
+      muted: this.muted, voiceEnabled: this.voiceEnabled, chimesEnabled: this.chimesEnabled,
+      demoRunning: this.isDemoRunning(), speakerGain: this.speakerGain,
+      tiles, onlineBoards, hasNonIdle, events: this.store.getEvents(),
+      ...(inspectedBoard ? { inspectedBoard } : {}),
+      ...(inspectedVirtual ? { inspectedVirtual } : {}),
       ...(identifiedBoard ? { identifiedBoard } : {}),
-      activeQuestion: this.questions.getActiveQuestion(),
-      customOverride: this.customOverride,
+      activeQuestion: this.questions.getActiveQuestion(), customOverride: this.customOverride,
       ...(this.findAlertBoard() ? { alertBoard: this.findAlertBoard() } : {}),
       summary: this.summarizeSwarm(),
       ...(this.commentary[0]?.text ? { latestCommentary: this.commentary[0].text } : {}),
@@ -352,16 +334,10 @@ export class CydAgentHarness {
     if (norm) this.cydMac = norm;
     if (typeof query.rssi === "number" && Number.isFinite(query.rssi)) this.cydRssi = Math.round(query.rssi);
     this.cydLastSeenMs = this.now();
-
     return {
-      ok: true,
-      ...this.buildActiveSurface(),
-      chimeId: this.chimeId,
-      chime: this.chime,
-      audioId: this.audioId,
-      audioLen: this.audioLen,
-      muted: this.muted,
-      calibrateSeq: this.calibrateSeq,
+      ok: true, ...this.buildActiveSurface(),
+      chimeId: this.chimeId, chime: this.chime, audioId: this.audioId, audioLen: this.audioLen,
+      muted: this.muted, speakerGain: this.speakerGain, calibrateSeq: this.calibrateSeq,
     };
   }
 
@@ -404,9 +380,43 @@ export class CydAgentHarness {
       }
       this.triggerChime("ack");
     } else if (this.customOverride && this.customOverride.surface.surfaceId === event.surfaceId) {
-      this.addCommentary(`CYD tapped "${event.actionId}" on ${event.surfaceId}`);
-      this.clearCustomSurface(event);
-      this.triggerChime("ack");
+      if (event.actionId.startsWith("widget:")) {
+        const mutated = mutateCustomSurfaceWidget(this.customOverride.surface, event.actionId.slice(7), event.payload);
+        if (mutated) {
+          this.addCommentary(`CYD set ${mutated.label} -> ${mutated.value}`);
+          this.triggerChime("ack");
+          this.bump();
+        }
+      } else {
+        this.addCommentary(`CYD tapped "${event.actionId}" on ${event.surfaceId}`);
+        this.clearCustomSurface(event);
+        this.triggerChime("ack");
+      }
+    } else if (event.actionId.startsWith("tab:")) {
+      const next = event.actionId.slice(4);
+      if (next === "face" || next === "overview" || next === "feed" || next === "widgets") {
+        this.view = next; this.inspectedTarget = null; this.bump();
+      }
+    } else if (event.actionId.startsWith("tile:")) {
+      const idx = Number.parseInt(event.actionId.slice(5), 10);
+      const tile = Number.isInteger(idx) && idx >= 0 ? this.collectTiles()[idx] : undefined;
+      if (tile?.id) {
+        this.inspectedTarget = { kind: tile.slot > 0 ? "board" : "virtual", id: tile.id };
+        this.view = "detail"; this.bump();
+      }
+    } else if (event.actionId === "detail_identify" || event.actionId === "detail_thinking" || event.actionId === "detail_idle") {
+      if (executeDetailAction(event.actionId, this.inspectedTarget, this.store, this.dispatch)) {
+        this.triggerChime("ack");
+      }
+    } else if (event.actionId.startsWith("widget:")) {
+      const wid = event.actionId.slice(7);
+      if (wid === "voice") { this.voiceEnabled = parseTogglePayload(this.voiceEnabled, event.payload); this.triggerChime("ack"); this.bump(); }
+      else if (wid === "chimes") { this.chimesEnabled = parseTogglePayload(this.chimesEnabled, event.payload); this.bump(); }
+      else if (wid === "demo") { this.setDemoRunning(parseTogglePayload(this.isDemoRunning(), event.payload)); this.triggerChime("ack"); this.bump(); }
+      else if (wid === "volume") {
+        this.speakerGain = clampSpeakerGain(event.payload?.text ?? event.payload?.value, this.speakerGain);
+        this.triggerChime("ack"); this.bump();
+      }
     } else if (event.actionId === "ack_alert") {
       for (const b of this.store.getBoards()) {
         if (b.mood === "needs_input" || b.mood === "error") {
@@ -417,8 +427,8 @@ export class CydAgentHarness {
       this.addCommentary("Alert acknowledged from CYD Commander.");
       this.triggerChime("ack");
     } else if (event.actionId === "overview") {
-      if (this.collectTiles().length > 0) { this.view = "overview"; this.bump(); }
-    } else if (event.actionId === "face") { this.view = "face"; this.bump(); }
+      if (this.collectTiles().length > 0) { this.view = "overview"; this.inspectedTarget = null; this.bump(); }
+    } else if (event.actionId === "face") { this.view = "face"; this.inspectedTarget = null; this.bump(); }
     else if (event.actionId === "all_idle") {
       const hasNonIdle =
         this.store.getBoards().some((b) => b.online && b.mood !== "idle") ||
@@ -442,7 +452,8 @@ export class CydAgentHarness {
       online: this.isCydOnline(), mac: this.cydMac, rssi: this.cydRssi, lastSeenMs: this.cydLastSeenMs,
       view: this.view, muted: this.muted, voiceEnabled: this.voiceEnabled, chimesEnabled: this.chimesEnabled,
       chimeId: this.chimeId, chime: this.chime, audioId: this.audioId, audioLen: this.audioLen,
-      calibrateSeq: this.calibrateSeq, activeSurface: this.buildActiveSurface(), commentary: [...this.commentary],
+      speakerGain: this.speakerGain, calibrateSeq: this.calibrateSeq,
+      activeSurface: this.buildActiveSurface(), commentary: [...this.commentary],
       lastAction: this.lastAction ? { ...this.lastAction } : null,
     };
   }

@@ -3,34 +3,26 @@
 #include <cstdio>
 #include <cstring>
 
+#include "A2uiWidgets.h"
 #include "CydFaceArt.h"
+#include "CydWidgetRenderer.h"
 
 namespace {
 
-const char* shortMood(core::SwarmMood m) {
-    switch (m) {
-        case core::SwarmMood::Thinking:   return "THNK";
-        case core::SwarmMood::Coding:     return "CODE";
-        case core::SwarmMood::NeedsInput: return "!INP";
-        case core::SwarmMood::Done:       return "DONE";
-        case core::SwarmMood::Error:      return "XERR";
-        case core::SwarmMood::Sleep:      return "SLEP";
-        case core::SwarmMood::Idle:
-        default:                          return "IDLE";
-    }
+bool rectContains(const core::TouchRect& r, int16_t tx, int16_t ty) {
+    return tx >= r.x && tx < (r.x + r.w) && ty >= r.y && ty < (r.y + r.h);
 }
 
-void clip(const char* src, char* dst, size_t dstSize, size_t maxChars) {
-    if (!dst || dstSize == 0) return;
-    if (!src) { dst[0] = '\0'; return; }
-    const size_t lim = (maxChars < dstSize - 1) ? maxChars : (dstSize - 1);
-    const size_t len = std::strlen(src);
-    if (len <= lim) { std::memcpy(dst, src, len); dst[len] = '\0'; return; }
-    if (lim <= 2)   { std::memcpy(dst, src, lim); dst[lim] = '\0'; return; }
-    std::memcpy(dst, src, lim - 2);
-    dst[lim - 2] = '.';
-    dst[lim - 1] = '.';
-    dst[lim] = '\0';
+void drawProgressBar(cyd::CydLgfx& tft, int py, int16_t progress, uint32_t accent, uint32_t textBg) {
+    const uint32_t trackBg = (textBg == cydface::COL_BG) ? cydface::COL_PANEL : cydface::COL_BG;
+    tft.fillRoundRect(16, py, 248, 10, 4, trackBg);
+    tft.drawRoundRect(16, py, 248, 10, 4, cydface::COL_BORDER);
+    const int fillW = (248 * progress) / 100;
+    if (fillW > 2) tft.fillRoundRect(16, py, fillW, 10, 4, accent);
+    char pct[8];
+    std::snprintf(pct, sizeof(pct), "%d%%", static_cast<int>(progress));
+    tft.setTextColor(accent, textBg);
+    tft.drawString(pct, 272, py + 1);
 }
 
 } // namespace
@@ -38,11 +30,11 @@ void clip(const char* src, char* dst, size_t dstSize, size_t maxChars) {
 void CydA2uiRenderer::begin(cyd::CydLgfx& tft) {
     tft.init();
     tft.setRotation(1); // 320x240 landscape
-    tft.setBrightness(210);
+    tft.setBrightness(90); // Soft-start backlight; main_cyd ramps 90 -> 145 -> 200
     tft.fillScreen(cydface::COL_BG);
 
     faceSprite_.setColorDepth(16);
-    faceSpriteReady_ = (faceSprite_.createSprite(132, 102) != nullptr);
+    faceSpriteReady_ = (faceSprite_.createSprite(132, 92) != nullptr);
     miniFaceSprite_.setColorDepth(16);
     miniFaceSpriteReady_ = (miniFaceSprite_.createSprite(66, 52) != nullptr);
 
@@ -52,7 +44,7 @@ void CydA2uiRenderer::begin(cyd::CydLgfx& tft) {
 
 void CydA2uiRenderer::drawFaceBuffered(cyd::CydLgfx& tft, core::SwarmMood mood,
                                        int x, int y, int w, int h, uint32_t nowMs) {
-    if (w == 132 && h == 102 && faceSpriteReady_) {
+    if (w == 132 && h == 92 && faceSpriteReady_) {
         faceSprite_.fillScreen(cydface::COL_BG);
         cydface::drawSuperFace(faceSprite_, mood, 0, 0, w, h, nowMs);
         faceSprite_.pushSprite(&tft, x, y);
@@ -69,6 +61,39 @@ void CydA2uiRenderer::drawFaceBuffered(cyd::CydLgfx& tft, core::SwarmMood mood,
 
 int CydA2uiRenderer::hitTest(int16_t tx, int16_t ty) const {
     return core::hitTestA2uiButtons(tx, ty, buttonRects_, buttonCount_);
+}
+
+CydHitTarget CydA2uiRenderer::hitTestTarget(int16_t tx, int16_t ty) const {
+    if (inIdentify_) return {};
+    if (hasTabs_) {
+        core::TouchRect tabs[core::A2UI_TAB_COUNT];
+        core::computeA2uiTabRects(tabs);
+        for (size_t i = 0; i < core::A2UI_TAB_COUNT; ++i) {
+            if (rectContains(tabs[i], tx, ty)) {
+                return {CydHitKind::Tab, static_cast<int8_t>(i), 0};
+            }
+        }
+    }
+    for (size_t i = 0; i < tileCount_; ++i) {
+        if (rectContains(tileRects_[i], tx, ty)) {
+            return {CydHitKind::Tile, static_cast<int8_t>(i), 0};
+        }
+    }
+    for (size_t i = 0; i < widgetCount_; ++i) {
+        if (rectContains(widgetRects_[i], tx, ty)) {
+            uint8_t sv = 0;
+            if (widgetKinds_[i] == core::A2uiWidgetKind::Slider) {
+                sv = core::computeSliderValueFromX(
+                    tx, cydwidget::SLIDER_TRACK_X, cydwidget::SLIDER_TRACK_W);
+            }
+            return {CydHitKind::Widget, static_cast<int8_t>(i), sv};
+        }
+    }
+    const int btn = core::hitTestA2uiButtons(tx, ty, buttonRects_, buttonCount_);
+    if (btn >= 0) {
+        return {CydHitKind::Button, static_cast<int8_t>(btn), 0};
+    }
+    return {};
 }
 
 void CydA2uiRenderer::drawWrappedText(cyd::CydLgfx& tft, const char* text,
@@ -106,12 +131,12 @@ void CydA2uiRenderer::drawTopBar(cyd::CydLgfx& tft, const core::A2uiSurfaceState
     tft.setTextSize(1);
     tft.setTextColor(cydface::COL_WHITE, cydface::COL_PANEL);
     char titleBuf[26];
-    clip(s.title[0] ? s.title : "32SWARM COMMANDER", titleBuf, sizeof(titleBuf), 24);
+    cydwidget::clipText(s.title[0] ? s.title : "32SWARM COMMANDER", titleBuf, sizeof(titleBuf), 24);
     tft.drawString(titleBuf, 8, 8);
 
     const char* badge = (s.badge[0] != '\0') ? s.badge : (linkBadge ? linkBadge : "READY");
     char bBuf[16];
-    clip(badge, bBuf, sizeof(bBuf), 14);
+    cydwidget::clipText(badge, bBuf, sizeof(bBuf), 14);
     const int bw = static_cast<int>(std::strlen(bBuf)) * 6 + 10;
     const int bx = core::CYD_SCREEN_W - bw - 6;
     tft.fillRoundRect(bx, 4, bw, 16, 4, accent);
@@ -120,128 +145,114 @@ void CydA2uiRenderer::drawTopBar(cyd::CydLgfx& tft, const core::A2uiSurfaceState
 }
 
 void CydA2uiRenderer::drawFaceLayout(cyd::CydLgfx& tft, const core::A2uiSurfaceState& s,
-                                     uint32_t accent, uint32_t nowMs) {
-    drawFaceBuffered(tft, s.mood, 8, 30, 132, 102, nowMs);
+                                     bool hasTabs, uint32_t accent, uint32_t nowMs) {
+    const int faceY = hasTabs ? 50 : 34;
+    const int cardY = hasTabs ? 50 : 30;
+    const int cardH = hasTabs ? 92 : 102;
+    drawFaceBuffered(tft, s.mood, 8, faceY, 132, 92, nowMs);
 
-    tft.fillRoundRect(148, 30, 164, 102, 8, cydface::COL_PANEL);
-    tft.drawRoundRect(148, 30, 164, 102, 8, cydface::COL_BORDER);
+    tft.fillRoundRect(148, cardY, 164, cardH, 8, cydface::COL_PANEL);
+    tft.drawRoundRect(148, cardY, 164, cardH, 8, cydface::COL_BORDER);
 
     tft.setTextSize(1);
     tft.setTextColor(cydface::COL_WHITE, cydface::COL_PANEL);
-    drawWrappedText(tft, s.headline[0] ? s.headline : "Swarm Ready", 156, 38, 24, 2, 12);
+    drawWrappedText(tft, s.headline[0] ? s.headline : "Swarm Ready", 156, cardY + 7, 24, 2, 12);
 
     tft.setTextColor(accent, cydface::COL_PANEL);
     char sub[28];
-    clip(s.subtext, sub, sizeof(sub), 24);
-    tft.drawString(sub, 156, 66);
+    cydwidget::clipText(s.subtext, sub, sizeof(sub), 24);
+    tft.drawString(sub, 156, cardY + 34);
 
     tft.setTextColor(cydface::COL_MUTED, cydface::COL_PANEL);
-    drawWrappedText(tft, s.body, 156, 82, 24, 4, 11);
+    drawWrappedText(tft, s.body, 156, cardY + 48, 24, hasTabs ? 3 : 4, 11);
 
-    // SwarmStrip (y = 138..178)
-    tft.fillRoundRect(8, 138, 304, 40, 6, cydface::COL_PANEL);
-    tft.drawRoundRect(8, 138, 304, 40, 6, cydface::COL_BORDER);
-    if (s.tileCount == 0u) {
-        tft.setTextColor(cydface::COL_MUTED, cydface::COL_PANEL);
-        tft.drawCenterString("Listening for active swarm faces...", 160, 154);
+    const int16_t stripY = hasTabs ? 146 : 138;
+    const int16_t stripH = hasTabs ? 36 : 40;
+    if (s.metricCount > 0u) {
+        cydwidget::drawMetricRow(tft, s, stripY, stripH);
     } else {
-        const size_t shown = (s.tileCount > 4u) ? 4u : s.tileCount;
-        const int cellW = 72;
-        for (size_t i = 0; i < shown; ++i) {
-            const auto& t = s.tiles[i];
-            const int tx = 12 + static_cast<int>(i) * 74;
-            const uint32_t mc = cydface::moodHex(t.mood);
-            tft.fillRoundRect(tx, 142, cellW, 32, 4, cydface::COL_BG);
-            tft.drawRoundRect(tx, 142, cellW, 32, 4, mc);
-            tft.fillCircle(tx + 8, 151, 3, mc);
-            tft.setTextColor(cydface::COL_WHITE, cydface::COL_BG);
-            char lbl[12];
-            clip(t.label, lbl, sizeof(lbl), 9);
-            tft.drawString(lbl, tx + 15, 147);
-            tft.setTextColor(mc, cydface::COL_BG);
-            char tag[12];
-            std::snprintf(tag, sizeof(tag), "#%u %s", static_cast<unsigned>(t.slot), shortMood(t.mood));
-            tft.drawString(tag, tx + 6, 161);
-        }
+        cydwidget::drawSwarmStrip(tft, s, stripY, stripH);
     }
 }
 
 void CydA2uiRenderer::drawCardLayout(cyd::CydLgfx& tft, const core::A2uiSurfaceState& s,
-                                     uint32_t accent, uint32_t nowMs) {
-    drawFaceBuffered(tft, s.mood, 8, 30, 66, 52, nowMs);
+                                     bool hasTabs, uint32_t accent, uint32_t nowMs) {
+    const int topY = hasTabs ? 50 : 30;
+    drawFaceBuffered(tft, s.mood, 8, topY, 66, 52, nowMs);
 
-    tft.fillRoundRect(82, 30, 230, 52, 8, cydface::COL_PANEL);
-    tft.drawRoundRect(82, 30, 230, 52, 8, accent);
+    tft.fillRoundRect(82, topY, 230, 52, 8, cydface::COL_PANEL);
+    tft.drawRoundRect(82, topY, 230, 52, 8, accent);
     tft.setTextSize(1);
     tft.setTextColor(cydface::COL_WHITE, cydface::COL_PANEL);
-    drawWrappedText(tft, s.headline[0] ? s.headline : s.title, 90, 38, 34, 2, 12);
+    drawWrappedText(tft, s.headline[0] ? s.headline : s.title, 90, topY + 8, 34, 2, 12);
     tft.setTextColor(accent, cydface::COL_PANEL);
     char sub[38];
-    clip(s.subtext, sub, sizeof(sub), 34);
-    tft.drawString(sub, 90, 66);
+    cydwidget::clipText(s.subtext, sub, sizeof(sub), 34);
+    tft.drawString(sub, 90, topY + 36);
 
-    const int bodyH = (s.buttonCount == 4u) ? 56 : 90;
-    tft.fillRoundRect(8, 88, 304, bodyH, 8, cydface::COL_PANEL);
-    tft.drawRoundRect(8, 88, 304, bodyH, 8, cydface::COL_BORDER);
-    tft.setTextColor(cydface::COL_WHITE, cydface::COL_PANEL);
-    drawWrappedText(tft, s.body, 16, 96, 46, (s.buttonCount == 4u) ? 3 : 5, 12);
+    const bool twoRowBtns = (!hasTabs && s.buttonCount == 4u);
+    int16_t curY = static_cast<int16_t>(topY + 56);
+    const int16_t bottomY = twoRowBtns ? 144 : 182;
+    if (bottomY > topY + 54) {
+        tft.fillRect(8, topY + 54, 304, bottomY - (topY + 54), cydface::COL_BG);
+    }
 
-    if (s.progress >= 0) {
-        const int py = 88 + bodyH - 18;
-        tft.fillRoundRect(16, py, 248, 10, 4, cydface::COL_BG);
-        const int fillW = (248 * s.progress) / 100;
-        if (fillW > 2) tft.fillRoundRect(16, py, fillW, 10, 4, accent);
-        char pct[8];
-        std::snprintf(pct, sizeof(pct), "%d%%", static_cast<int>(s.progress));
-        tft.setTextColor(accent, cydface::COL_PANEL);
-        tft.drawString(pct, 272, py + 1);
+    if (s.metricCount > 0u && (bottomY - curY) >= 52) {
+        cydwidget::drawMetricRow(tft, s, curY, 24);
+        curY = static_cast<int16_t>(curY + 28);
+    }
+
+    uint8_t embedWidgets = (s.widgetCount > 2u) ? 2u : s.widgetCount;
+    int16_t widgetBlockH = (embedWidgets > 0u) ? static_cast<int16_t>(embedWidgets * 26) : 0;
+    if (embedWidgets > 0u && (bottomY - curY) < widgetBlockH) {
+        embedWidgets = ((bottomY - curY) >= 26) ? 1u : 0u;
+        widgetBlockH = static_cast<int16_t>(embedWidgets * 26);
+    }
+
+    const int16_t bodyH = static_cast<int16_t>(bottomY - curY - widgetBlockH);
+    if (bodyH >= 24) {
+        tft.fillRoundRect(8, curY, 304, bodyH, 8, cydface::COL_PANEL);
+        tft.drawRoundRect(8, curY, 304, bodyH, 8, cydface::COL_BORDER);
+        tft.setTextColor(cydface::COL_WHITE, cydface::COL_PANEL);
+        const int availLines = (bodyH - (s.progress >= 0 ? 28 : 12)) / 12;
+        drawWrappedText(tft, s.body, 16, curY + 7, 46, (availLines > 0) ? availLines : 1, 12);
+        if (s.progress >= 0 && bodyH >= 36) {
+            drawProgressBar(tft, curY + bodyH - 16, s.progress, accent, cydface::COL_PANEL);
+        }
+    } else if (s.progress >= 0 && bodyH >= 12) {
+        drawProgressBar(tft, curY + 2, s.progress, accent, cydface::COL_BG);
+    }
+
+    if (embedWidgets > 0u) {
+        const int16_t wY = static_cast<int16_t>(bottomY - widgetBlockH + 2);
+        widgetCount_ = cydwidget::drawWidgetsList(
+            tft, s, embedWidgets, wY, 24, 2, widgetRects_, widgetKinds_);
     }
 }
 
-void CydA2uiRenderer::drawOverviewLayout(cyd::CydLgfx& tft, const core::A2uiSurfaceState& s, uint32_t accent) {
-    tft.setTextSize(1);
-    for (size_t i = 0; i < core::MAX_A2UI_TILES; ++i) {
-        const int col = static_cast<int>(i % 4u);
-        const int row = static_cast<int>(i / 4u);
-        const int x = 8 + col * 77;
-        const int y = 30 + row * 58;
-        if (i < s.tileCount) {
-            const auto& t = s.tiles[i];
-            const uint32_t mc = cydface::moodHex(t.mood);
-            tft.fillRoundRect(x, y, 73, 52, 6, cydface::COL_PANEL);
-            tft.drawRoundRect(x, y, 73, 52, 6, mc);
-            tft.fillRect(x + 2, y + 2, 69, 4, mc);
-            tft.setTextColor(cydface::COL_WHITE, cydface::COL_PANEL);
-            char lbl[12];
-            clip(t.label, lbl, sizeof(lbl), 10);
-            tft.drawString(lbl, x + 5, y + 12);
-            tft.setTextColor(mc, cydface::COL_PANEL);
-            tft.drawString(shortMood(t.mood), x + 5, y + 26);
-            char slotStr[8];
-            std::snprintf(slotStr, sizeof(slotStr), "#%u", static_cast<unsigned>(t.slot));
-            tft.setTextColor(cydface::COL_MUTED, cydface::COL_PANEL);
-            tft.drawString(slotStr, x + 5, y + 39);
-        } else {
-            tft.fillRoundRect(x, y, 73, 52, 6, cydface::COL_BG);
-            tft.drawRoundRect(x, y, 73, 52, 6, cydface::COL_BORDER);
-            tft.setTextColor(cydface::COL_BORDER, cydface::COL_BG);
-            tft.drawCenterString("--", x + 36, y + 22);
-        }
+void CydA2uiRenderer::drawWidgetsLayout(cyd::CydLgfx& tft, const core::A2uiSurfaceState& s, bool hasTabs) {
+    const int16_t y0 = hasTabs ? 50 : 30;
+    const int16_t areaH = hasTabs ? 132 : 150;
+    tft.fillRect(8, y0, 304, areaH, cydface::COL_BG);
+    if (s.widgetCount == 0u) {
+        tft.fillRoundRect(8, y0 + 24, 304, 48, 8, cydface::COL_PANEL);
+        tft.drawRoundRect(8, y0 + 24, 304, 48, 8, cydface::COL_BORDER);
+        tft.setTextSize(1);
+        tft.setTextColor(cydface::COL_MUTED, cydface::COL_PANEL);
+        tft.drawCenterString("No active controls configured.", 160, y0 + 44);
+        return;
     }
-
-    tft.fillRoundRect(8, 150, 304, 30, 6, cydface::COL_PANEL);
-    tft.drawRoundRect(8, 150, 304, 30, 6, accent);
-    tft.setTextColor(cydface::COL_WHITE, cydface::COL_PANEL);
-    char foot[52];
-    clip(s.headline[0] ? s.headline : s.body, foot, sizeof(foot), 46);
-    tft.drawString(foot, 16, 161);
+    widgetCount_ = cydwidget::drawWidgetsList(
+        tft, s, core::MAX_A2UI_WIDGETS, y0, 29, 4, widgetRects_, widgetKinds_);
 }
 
 void CydA2uiRenderer::drawButtons(cyd::CydLgfx& tft, const core::A2uiSurfaceState& s,
-                                  uint32_t accent, int8_t flashIdx) {
-    const int16_t areaY = (s.buttonCount == 4u) ? 148 : 186;
-    const int16_t areaH = (s.buttonCount == 4u) ? 88 : 50;
-    buttonCount_ = core::computeA2uiButtonRects(s.buttonCount, areaY, areaH, buttonRects_);
+                                  bool hasTabs, int8_t flashIdx) {
+    const bool allowTwoRow = (!hasTabs && s.layout == core::A2uiLayout::Card);
+    const bool twoRow = allowTwoRow && (s.buttonCount == 4u);
+    const int16_t areaY = twoRow ? 148 : 186;
+    const int16_t areaH = twoRow ? 88 : 48;
+    buttonCount_ = core::computeA2uiButtonRects(s.buttonCount, areaY, areaH, buttonRects_, allowTwoRow);
 
     tft.setTextSize(1);
     for (size_t i = 0; i < buttonCount_; ++i) {
@@ -276,13 +287,13 @@ void CydA2uiRenderer::drawButtons(cyd::CydLgfx& tft, const core::A2uiSurfaceStat
                     fill = 0x162032u; border = 0x475569u; fg = cydface::COL_WHITE; break;
             }
         }
-        (void)accent;
 
         tft.fillRoundRect(r.x, r.y, r.w, r.h, 7, fill);
         tft.drawRoundRect(r.x, r.y, r.w, r.h, 7, border);
         tft.setTextColor(fg, fill);
         char lbl[18];
-        clip(b.label, lbl, sizeof(lbl), (r.w > 120) ? 16 : 12);
+        const size_t maxCh = (r.w > 120) ? 16 : ((r.w > 82) ? 12 : 10);
+        cydwidget::clipText(b.label, lbl, sizeof(lbl), maxCh);
         tft.drawCenterString(lbl, r.x + r.w / 2, r.y + (r.h - 8) / 2);
     }
 }
@@ -307,6 +318,9 @@ void CydA2uiRenderer::renderIdentifyOverlay(cyd::CydLgfx& tft,
                                             uint32_t nowMs) {
     if (!inIdentify_) {
         inIdentify_ = true;
+        hasTabs_ = false;
+        tileCount_ = 0;
+        widgetCount_ = 0;
         buttonCount_ = 0;
         identifyPulsePhase_ = true;
         lastIdentifyPulseMs_ = nowMs;
@@ -318,17 +332,13 @@ void CydA2uiRenderer::renderIdentifyOverlay(cyd::CydLgfx& tft,
 
         char macStr[18] = "00:00:00:00:00:00";
         if (selfMac) core::macToString(selfMac, macStr, sizeof(macStr));
-        // Highlight last 2 octets as "F4:EC" in huge font
         tft.setTextSize(4);
         tft.setTextColor(cydface::COL_WHITE, cydface::COL_BG);
         tft.drawCenterString(macStr + 12, core::CYD_SCREEN_W / 2, 72);
 
         char sub[32];
-        if (slot > 0u) {
-            std::snprintf(sub, sizeof(sub), "#%u  %s", static_cast<unsigned>(slot), macStr);
-        } else {
-            core::copyCString(macStr, sub, sizeof(sub));
-        }
+        if (slot > 0u) std::snprintf(sub, sizeof(sub), "#%u  %s", static_cast<unsigned>(slot), macStr);
+        else core::copyCString(macStr, sub, sizeof(sub));
         tft.setTextSize(1);
         tft.setTextColor(cydface::COL_MUTED, cydface::COL_BG);
         tft.drawCenterString(sub, core::CYD_SCREEN_W / 2, 134);
@@ -356,36 +366,49 @@ void CydA2uiRenderer::render(cyd::CydLgfx& tft,
         forceFull = true;
     }
 
+    const bool hasTabs = (surface.activeTab[0] != '\0');
     const bool animDue = (nowMs - lastAnimMs_) >= 125u;
     const auto kind = core::computeCydRedrawKind(
         forceFull, surface.rev, lastRev_, surface.layout, lastLayout_,
         badge, lastLinkBadge_, flashButtonIdx, lastFlashIdx_, animDue,
-        surface.buttonCount, lastButtonCount_);
+        surface.buttonCount, lastButtonCount_, hasTabs, lastHasTabs_);
 
-    const uint32_t accent = (surface.accent == core::A2uiAccent::White)
-        ? cydface::COL_CYAN
-        : cydface::accentHex(surface.accent);
+    const uint32_t accent = cydwidget::resolveAccent(surface.accent);
 
     if (kind == core::CydRedrawKind::Full || kind == core::CydRedrawKind::InPlace) {
         if (kind == core::CydRedrawKind::Full) {
             tft.fillScreen(cydface::COL_BG);
         }
+        hasTabs_ = hasTabs;
+        tileCount_ = 0;
+        widgetCount_ = 0;
+
         drawTopBar(tft, surface, badge, accent);
-        if (surface.layout == core::A2uiLayout::Overview) {
-            drawOverviewLayout(tft, surface, accent);
-        } else if (surface.layout == core::A2uiLayout::Card) {
-            drawCardLayout(tft, surface, accent, nowMs);
-        } else {
-            drawFaceLayout(tft, surface, accent, nowMs);
+        if (hasTabs) {
+            cydwidget::drawTabBar(tft, surface.activeTab);
         }
+
+        if (surface.layout == core::A2uiLayout::Overview) {
+            tileCount_ = cydwidget::drawOverviewGrid(tft, surface, hasTabs, accent, tileRects_);
+        } else if (surface.layout == core::A2uiLayout::Feed) {
+            cydwidget::drawFeedLayout(tft, surface, hasTabs);
+        } else if (surface.layout == core::A2uiLayout::Widgets) {
+            drawWidgetsLayout(tft, surface, hasTabs);
+        } else if (surface.layout == core::A2uiLayout::Card) {
+            drawCardLayout(tft, surface, hasTabs, accent, nowMs);
+        } else {
+            drawFaceLayout(tft, surface, hasTabs, accent, nowMs);
+        }
+
         if (kind == core::CydRedrawKind::InPlace && surface.buttonCount != lastButtonCount_) {
             tft.fillRect(0, 184, core::CYD_SCREEN_W, 56, cydface::COL_BG);
         }
-        drawButtons(tft, surface, accent, flashButtonIdx);
+        drawButtons(tft, surface, hasTabs, flashButtonIdx);
 
         lastRev_ = surface.rev;
         lastLayout_ = surface.layout;
         lastButtonCount_ = surface.buttonCount;
+        lastHasTabs_ = hasTabs;
         lastFlashIdx_ = flashButtonIdx;
         lastAnimMs_ = nowMs;
         core::copyCString(badge, lastLinkBadge_, sizeof(lastLinkBadge_));
@@ -393,7 +416,7 @@ void CydA2uiRenderer::render(cyd::CydLgfx& tft,
     }
 
     if (kind == core::CydRedrawKind::ButtonsOnly) {
-        drawButtons(tft, surface, accent, flashButtonIdx);
+        drawButtons(tft, surface, hasTabs, flashButtonIdx);
         lastFlashIdx_ = flashButtonIdx;
         return;
     }
@@ -401,9 +424,9 @@ void CydA2uiRenderer::render(cyd::CydLgfx& tft,
     if (kind == core::CydRedrawKind::FaceOnly) {
         lastAnimMs_ = nowMs;
         if (surface.layout == core::A2uiLayout::Face) {
-            drawFaceBuffered(tft, surface.mood, 8, 30, 132, 102, nowMs);
+            drawFaceBuffered(tft, surface.mood, 8, hasTabs ? 50 : 34, 132, 92, nowMs);
         } else if (surface.layout == core::A2uiLayout::Card) {
-            drawFaceBuffered(tft, surface.mood, 8, 30, 66, 52, nowMs);
+            drawFaceBuffered(tft, surface.mood, 8, hasTabs ? 50 : 30, 66, 52, nowMs);
         }
     }
 }

@@ -23,12 +23,19 @@ constexpr int8_t kSin64[64] = {
 
 constexpr uint32_t SAMPLE_PERIOD_US = 125u; // 8,000 Hz
 constexpr uint8_t DAC_MID = 128u;
-constexpr uint8_t PCM_GAIN_PCT = 55u; // 55% Vpp -> ~70% lower SC8002B peak power surge
+constexpr uint8_t MIN_SPEAKER_GAIN_PCT = 25u;
+constexpr uint8_t MAX_SPEAKER_GAIN_PCT = 70u;
 
 } // namespace
 
 void CydAudio::begin() {
     dacWrite(cyd::PIN_DAC_SPEAKER, 0);
+}
+
+void CydAudio::setSpeakerGain(uint8_t gainPct) {
+    if (gainPct < MIN_SPEAKER_GAIN_PCT) gainPct = MIN_SPEAKER_GAIN_PCT;
+    if (gainPct > MAX_SPEAKER_GAIN_PCT) gainPct = MAX_SPEAKER_GAIN_PCT;
+    speakerGainPct_ = gainPct;
 }
 
 void CydAudio::rampDac(uint8_t fromLevel, uint8_t toLevel) {
@@ -180,13 +187,14 @@ void CydAudio::playChimeByName(const char* name) {
 void CydAudio::playPcm8k(const uint8_t* data, size_t len) {
     if (muted_ || !data || len == 0u) return;
 
-    const uint8_t firstScaled = core::scalePcmSample(data[0], PCM_GAIN_PCT);
-    const uint8_t lastScaled = core::scalePcmSample(data[len - 1u], PCM_GAIN_PCT);
+    const uint8_t gain = speakerGainPct_;
+    const uint8_t firstScaled = core::scalePcmSample(data[0], gain);
+    const uint8_t lastScaled = core::scalePcmSample(data[len - 1u], gain);
     rampDac(0, firstScaled);
 
     uint32_t nextUs = micros();
     for (size_t i = 0; i < len; ++i) {
-        const uint8_t s = core::scalePcmSample(data[i], PCM_GAIN_PCT);
+        const uint8_t s = core::scalePcmSample(data[i], gain);
         while (static_cast<int32_t>(micros() - nextUs) < 0) {}
         dacWrite(cyd::PIN_DAC_SPEAKER, s);
         nextUs += SAMPLE_PERIOD_US;

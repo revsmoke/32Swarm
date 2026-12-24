@@ -4,6 +4,7 @@
 #include <esp_system.h>
 
 #include "A2uiMicro.h"
+#include "A2uiWidgets.h"
 #include "ButtonDetector.h"
 #include "CydA2uiRenderer.h"
 #include "CydAudio.h"
@@ -21,7 +22,7 @@ constexpr uint32_t TOUCH_DEBOUNCE_MS = 250;
 constexpr uint32_t FLASH_DURATION_MS = 160;
 constexpr uint32_t WIFI_RETRY_BACKOFF_MS = 15000;
 constexpr uint8_t WIFI_MAX_FAILURES = 3;
-constexpr uint8_t BACKLIGHT_NORMAL = 210;
+constexpr uint8_t BACKLIGHT_NORMAL = 200;
 constexpr uint8_t BACKLIGHT_AUDIO = 145;
 
 cyd::CydLgfx gTft;
@@ -38,9 +39,10 @@ size_t gSerialLen = 0;
 
 bool gUsingWifi = false;
 bool gMuted = false;
-bool gViewOverview = false;
+char gView[12] = "face";
 uint8_t gWifiFailures = 0;
 uint32_t gEspNowFallbackUntilMs = 0;
+uint32_t gWifiStartAfterMs = 0;
 uint32_t gLastChimeId = 0;
 uint32_t gLastAudioId = 0;
 uint32_t gLastCalibrateSeq = 0;
@@ -72,6 +74,14 @@ const char* resetReasonName(esp_reset_reason_t r) {
     }
 }
 
+void playChimeSafe(const char* name) {
+    if (!name || name[0] == '\0' || gAudio.isMuted()) return;
+    gTft.setBrightness(BACKLIGHT_AUDIO);
+    gAudio.playChimeByName(name);
+    gTft.setBrightness(BACKLIGHT_NORMAL);
+    gLastTouchMs = millis();
+}
+
 void playFetchedAudioSafe(uint32_t audioId, uint32_t audioLen) {
     gTft.setBrightness(BACKLIGHT_AUDIO);
     gWifi.fetchAndPlayAudio(audioId, audioLen, gAudio);
@@ -89,10 +99,7 @@ void processWifiSyncEffects(const core::A2uiSurfaceState& next) {
     }
     if (next.chimeId > gLastChimeId) {
         gLastChimeId = next.chimeId;
-        if (next.chime[0] != '\0') {
-            gAudio.playChimeByName(next.chime);
-            gLastTouchMs = millis();
-        }
+        playChimeSafe(next.chime);
     }
     if (next.audioId > gLastAudioId) {
         gLastAudioId = next.audioId;
@@ -112,10 +119,26 @@ void applyWifiSyncSurface(const core::A2uiSurfaceState& next) {
     gSurface = next;
     gMuted = next.muted;
     gAudio.setMuted(gMuted);
-    if (std::strcmp(next.surfaceId, "swarm_overview") == 0) {
-        gViewOverview = true;
+    gAudio.setSpeakerGain(next.speakerGain);
+    if (next.activeTab[0] != '\0') {
+        core::copyCString(next.activeTab, gView, sizeof(gView));
+    } else if (std::strcmp(next.surfaceId, "swarm_overview") == 0) {
+        core::copyCString("overview", gView, sizeof(gView));
     } else if (std::strcmp(next.surfaceId, "swarm_face") == 0) {
-        gViewOverview = false;
+        core::copyCString("face", gView, sizeof(gView));
+    }
+}
+
+void postAndSync(const char* actionId, const char* payload, uint32_t nowMs) {
+    if (!gUsingWifi || !gWifi.isConnected()) return;
+    gWifi.postAction(gSelfMac, gSurface.surfaceId, actionId, payload ? payload : "");
+    core::A2uiSurfaceState next;
+    if (gWifi.pollSync(gSelfMac, gView, gMuted, nowMs, next, true) == CydWifiSync::PollStatus::Ok) {
+        applyWifiSyncSurface(next);
+        if (!core::isIdentifySurface(gSurface)) {
+            gRenderer.render(gTft, gSurface, currentLinkBadge(), -1, millis());
+        }
+        processWifiSyncEffects(next);
     }
 }
 
@@ -142,10 +165,10 @@ void handleUsbLine(const char* line, uint32_t nowMs) {
         gWifi.formatDiag(diag, sizeof(diag));
         if (gWifi.isConfigured()) {
             Serial.println("# Wi-Fi config saved to NVS (ready)");
-            gAudio.playChimeByName("done");
+            playChimeSafe("done");
         } else {
             Serial.println("# Wi-Fi config incomplete (missing SSID or URL)");
-            gAudio.playChimeByName("alert");
+            playChimeSafe("alert");
         }
         if (!gEspNow.hasReceivedTraffic() || gUsingWifi) {
             CydA2uiRenderer::buildOnboardingSurface(
@@ -191,12 +214,7 @@ void handleButtonAction(uint8_t idx, uint32_t nowMs) {
         gMuted = !gMuted;
         gAudio.setMuted(gMuted);
         if (gUsingWifi && gWifi.isConnected()) {
-            gWifi.postAction(gSelfMac, gSurface.surfaceId, "mute", gMuted ? "1" : "0");
-            core::A2uiSurfaceState next;
-            if (gWifi.pollSync(gSelfMac, gViewOverview ? "overview" : "face", gMuted, nowMs, next, true) ==
-                CydWifiSync::PollStatus::Ok) {
-                applyWifiSyncSurface(next);
-            }
+            postAndSync("mute", gMuted ? "1" : "0", nowMs);
         } else if (!gEspNow.hasReceivedTraffic()) {
             char diag[64];
             gWifi.formatDiag(diag, sizeof(diag));
@@ -207,16 +225,10 @@ void handleButtonAction(uint8_t idx, uint32_t nowMs) {
         return;
     }
 
-    if (std::strcmp(btn.id, "overview") == 0 || std::strcmp(btn.id, "face") == 0) {
-        gViewOverview = (std::strcmp(btn.id, "overview") == 0);
-        if (gUsingWifi && gWifi.isConnected()) {
-            gWifi.postAction(gSelfMac, gSurface.surfaceId, btn.id, btn.label);
-            core::A2uiSurfaceState next;
-            if (gWifi.pollSync(gSelfMac, gViewOverview ? "overview" : "face", gMuted, nowMs, next, true) ==
-                CydWifiSync::PollStatus::Ok) {
-                applyWifiSyncSurface(next);
-            }
-        }
+    if (std::strcmp(btn.id, "overview") == 0 || std::strcmp(btn.id, "face") == 0 ||
+        std::strcmp(btn.id, "feed") == 0 || std::strcmp(btn.id, "widgets") == 0) {
+        core::copyCString(btn.id, gView, sizeof(gView));
+        postAndSync(btn.id, btn.label, nowMs);
         return;
     }
 
@@ -232,7 +244,7 @@ void handleButtonAction(uint8_t idx, uint32_t nowMs) {
     }
 
     if (std::strcmp(btn.id, "local:chime") == 0) {
-        gAudio.playChimeByName("chime");
+        playChimeSafe("chime");
         return;
     }
 
@@ -249,7 +261,7 @@ void handleButtonAction(uint8_t idx, uint32_t nowMs) {
         std::strncmp(btn.id, "opt:", 4) == 0) {
         const uint8_t optIdx = static_cast<uint8_t>(btn.id[4] - '0');
         if (gEspNow.answerActiveQuestion(optIdx, nowMs)) {
-            gAudio.playChimeByName("done");
+            playChimeSafe("done");
             char diag[64];
             gWifi.formatDiag(diag, sizeof(diag));
             CydA2uiRenderer::buildOnboardingSurface(
@@ -261,16 +273,50 @@ void handleButtonAction(uint8_t idx, uint32_t nowMs) {
         return;
     }
 
-    if (gUsingWifi && gWifi.isConnected()) {
-        gWifi.postAction(gSelfMac, gSurface.surfaceId, btn.id, btn.label);
-        core::A2uiSurfaceState next;
-        if (gWifi.pollSync(gSelfMac, gViewOverview ? "overview" : "face", gMuted, nowMs, next, true) ==
-            CydWifiSync::PollStatus::Ok) {
-            applyWifiSyncSurface(next);
-            if (!core::isIdentifySurface(gSurface)) {
-                gRenderer.render(gTft, gSurface, currentLinkBadge(), -1, millis());
+    postAndSync(btn.id, btn.label, nowMs);
+}
+
+void handleTouchInput(uint32_t nowMs) {
+    uint16_t tx = 0, ty = 0;
+    if ((nowMs - gLastTouchMs) < TOUCH_DEBOUNCE_MS || !gTft.getTouch(&tx, &ty)) return;
+    gLastTouchMs = nowMs;
+
+    const CydHitTarget hit = gRenderer.hitTestTarget(static_cast<int16_t>(tx), static_cast<int16_t>(ty));
+    Serial.printf("# CYD touch tx=%u ty=%u kind=%u idx=%d\n",
+                  static_cast<unsigned>(tx), static_cast<unsigned>(ty),
+                  static_cast<unsigned>(hit.kind), static_cast<int>(hit.index));
+
+    if (hit.kind == CydHitKind::Tab && hit.index >= 0 && hit.index < static_cast<int8_t>(core::A2UI_TAB_COUNT)) {
+        const char* tabId = core::a2uiTabId(static_cast<size_t>(hit.index));
+        gAudio.playTap();
+        core::copyCString(tabId, gView, sizeof(gView));
+        char act[24];
+        std::snprintf(act, sizeof(act), "tab:%s", tabId);
+        postAndSync(act, tabId, nowMs);
+    } else if (hit.kind == CydHitKind::Tile && hit.index >= 0 &&
+               hit.index < static_cast<int8_t>(gSurface.tileCount)) {
+        gAudio.playTap();
+        char act[20];
+        std::snprintf(act, sizeof(act), "tile:%d", static_cast<int>(hit.index));
+        postAndSync(act, gSurface.tiles[hit.index].label, nowMs);
+    } else if (hit.kind == CydHitKind::Widget && hit.index >= 0 &&
+               hit.index < static_cast<int8_t>(gSurface.widgetCount)) {
+        const auto& w = gSurface.widgets[hit.index];
+        if (!w.disabled) {
+            gAudio.playTap();
+            char act[32], pay[8];
+            std::snprintf(act, sizeof(act), "widget:%s", w.id);
+            if (w.kind == core::A2uiWidgetKind::Slider) {
+                std::snprintf(pay, sizeof(pay), "%u", static_cast<unsigned>(hit.sliderValue));
+            } else {
+                core::copyCString(w.value ? "0" : "1", pay, sizeof(pay));
             }
-            processWifiSyncEffects(next);
+            postAndSync(act, pay, nowMs);
+        }
+    } else if (hit.kind == CydHitKind::Button && hit.index >= 0 &&
+               hit.index < static_cast<int8_t>(gSurface.buttonCount)) {
+        if (!gSurface.buttons[hit.index].disabled) {
+            handleButtonAction(static_cast<uint8_t>(hit.index), nowMs);
         }
     }
 }
@@ -282,6 +328,7 @@ void setup() {
     Serial.begin(cyd::SERIAL_BAUD);
     delay(100);
 
+    const esp_reset_reason_t rst = esp_reset_reason();
     cyd::initGpio();
     gAudio.begin();
     gRenderer.begin(gTft);
@@ -295,7 +342,7 @@ void setup() {
     core::macToString(gSelfMac, macStr, sizeof(macStr));
     Serial.printf("# CYD Commander v1 boot MAC=%s WIFI=%s ESPNOW=%s RST=%s\n",
                   macStr, gWifi.isConfigured() ? "CFG" : "OFF", espOk ? "OK" : "FAIL",
-                  resetReasonName(esp_reset_reason()));
+                  resetReasonName(rst));
 
     const uint32_t nowMs = millis();
     char diag[64];
@@ -303,7 +350,15 @@ void setup() {
     CydA2uiRenderer::buildOnboardingSurface(
         gSelfMac, gWifi.isConfigured(), espOk, gPreviewMood, gMuted, ++gLocalRev, diag, gSurface);
     gRenderer.render(gTft, gSurface, currentLinkBadge(), -1, nowMs, true);
-    gAudio.playBoot();
+
+    if (rst != ESP_RST_BROWNOUT) {
+        gAudio.playBoot();
+    }
+    delay(120);
+    gTft.setBrightness(145);
+    delay(30);
+    gTft.setBrightness(BACKLIGHT_NORMAL);
+    gWifiStartAfterMs = millis() + 250u;
 }
 
 void loop() {
@@ -314,7 +369,6 @@ void loop() {
         gFlashBtnIdx = -1;
     }
 
-    // Retry Wi-Fi after ESP-NOW fallback window if configured
     if (!gUsingWifi && gWifi.isConfigured() &&
         static_cast<int32_t>(nowMs - gEspNowFallbackUntilMs) >= 0) {
         gUsingWifi = true;
@@ -322,30 +376,31 @@ void loop() {
     }
 
     if (gUsingWifi) {
-        core::A2uiSurfaceState next;
-        const auto st = gWifi.pollSync(
-            gSelfMac, gViewOverview ? "overview" : "face", gMuted, nowMs, next);
-        if (st == CydWifiSync::PollStatus::Ok) {
-            gWifiFailures = 0;
-            applyWifiSyncSurface(next);
-            if (!core::isIdentifySurface(gSurface)) {
-                gRenderer.render(gTft, gSurface, currentLinkBadge(), gFlashBtnIdx, nowMs);
-            }
-            processWifiSyncEffects(next);
-        } else if (st == CydWifiSync::PollStatus::Failed) {
-            if (++gWifiFailures >= WIFI_MAX_FAILURES) {
+        if (static_cast<int32_t>(nowMs - gWifiStartAfterMs) >= 0) {
+            core::A2uiSurfaceState next;
+            const auto st = gWifi.pollSync(gSelfMac, gView, gMuted, nowMs, next);
+            if (st == CydWifiSync::PollStatus::Ok) {
                 gWifiFailures = 0;
-                gUsingWifi = false;
-                gEspNowFallbackUntilMs = nowMs + WIFI_RETRY_BACKOFF_MS;
-                gWifi.disconnect();
-                gEspNow.restoreChannel(cyd::SWARM_WIFI_CHANNEL);
-                Serial.println("# CYD Wi-Fi failed 3x -> ESP-NOW Ch 1 fallback");
-                if (!gEspNow.hasReceivedTraffic()) {
-                    char diag[64];
-                    gWifi.formatDiag(diag, sizeof(diag));
-                    CydA2uiRenderer::buildOnboardingSurface(
-                        gSelfMac, gWifi.isConfigured(), gEspNow.isReady(),
-                        gPreviewMood, gMuted, ++gLocalRev, diag, gSurface);
+                applyWifiSyncSurface(next);
+                if (!core::isIdentifySurface(gSurface)) {
+                    gRenderer.render(gTft, gSurface, currentLinkBadge(), gFlashBtnIdx, nowMs);
+                }
+                processWifiSyncEffects(next);
+            } else if (st == CydWifiSync::PollStatus::Failed) {
+                if (++gWifiFailures >= WIFI_MAX_FAILURES) {
+                    gWifiFailures = 0;
+                    gUsingWifi = false;
+                    gEspNowFallbackUntilMs = nowMs + WIFI_RETRY_BACKOFF_MS;
+                    gWifi.disconnect();
+                    gEspNow.restoreChannel(cyd::SWARM_WIFI_CHANNEL);
+                    Serial.println("# CYD Wi-Fi failed 3x -> ESP-NOW Ch 1 fallback");
+                    if (!gEspNow.hasReceivedTraffic()) {
+                        char diag[64];
+                        gWifi.formatDiag(diag, sizeof(diag));
+                        CydA2uiRenderer::buildOnboardingSurface(
+                            gSelfMac, gWifi.isConfigured(), gEspNow.isReady(),
+                            gPreviewMood, gMuted, ++gLocalRev, diag, gSurface);
+                    }
                 }
             }
         }
@@ -359,51 +414,23 @@ void loop() {
             if (!gEspNow.isIdentifyActive(nowMs)) {
                 gRenderer.render(gTft, gSurface, currentLinkBadge(), gFlashBtnIdx, nowMs, false);
             }
-            if (chime) gAudio.playChimeByName(chime);
+            if (chime) playChimeSafe(chime);
         }
         gEspNow.sendHelloIfDue(nowMs);
     }
 
-    // Touch polling (250 ms debounce)
-    uint16_t tx = 0, ty = 0;
-    if ((nowMs - gLastTouchMs) >= TOUCH_DEBOUNCE_MS && gTft.getTouch(&tx, &ty)) {
-        gLastTouchMs = nowMs;
-        const int hit = gRenderer.hitTest(static_cast<int16_t>(tx), static_cast<int16_t>(ty));
-        Serial.printf("# CYD touch tx=%u ty=%u hit=%d\n",
-                      static_cast<unsigned>(tx), static_cast<unsigned>(ty), hit);
-        if (hit >= 0 && hit < static_cast<int>(gSurface.buttonCount) &&
-            !gSurface.buttons[hit].disabled) {
-            handleButtonAction(static_cast<uint8_t>(hit), nowMs);
-        }
-    }
+    handleTouchInput(nowMs);
 
-    // Physical BOOT button fallback
     const core::ButtonEvent ev = gBootBtn.update(cyd::isBootButtonHigh(), nowMs);
     if (ev == core::ButtonEvent::SingleClick) {
         gAudio.playTap();
-        if (gUsingWifi && gWifi.isConnected()) {
-            const char* targetView = gViewOverview ? "face" : "overview";
-            gViewOverview = !gViewOverview;
-            gWifi.postAction(gSelfMac, gSurface.surfaceId, targetView, "");
-            core::A2uiSurfaceState next;
-            if (gWifi.pollSync(gSelfMac, targetView, gMuted, nowMs, next, true) ==
-                CydWifiSync::PollStatus::Ok) {
-                applyWifiSyncSurface(next);
-            }
-        } else {
-            gViewOverview = !gViewOverview;
-        }
+        const char* targetView = (std::strcmp(gView, "overview") == 0) ? "face" : "overview";
+        core::copyCString(targetView, gView, sizeof(gView));
+        postAndSync(targetView, "", nowMs);
     } else if (ev == core::ButtonEvent::DoubleClick) {
         gMuted = !gMuted;
         gAudio.setMuted(gMuted);
-        if (gUsingWifi && gWifi.isConnected()) {
-            gWifi.postAction(gSelfMac, gSurface.surfaceId, "mute", "");
-            core::A2uiSurfaceState next;
-            if (gWifi.pollSync(gSelfMac, gViewOverview ? "overview" : "face", gMuted, nowMs, next, true) ==
-                CydWifiSync::PollStatus::Ok) {
-                applyWifiSyncSurface(next);
-            }
-        }
+        postAndSync("mute", gMuted ? "1" : "0", nowMs);
     } else if (ev == core::ButtonEvent::LongPress) {
         for (uint8_t i = 0; i < gSurface.buttonCount; ++i) {
             if (!gSurface.buttons[i].disabled) {

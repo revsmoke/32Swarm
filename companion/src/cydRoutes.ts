@@ -173,7 +173,10 @@ export async function handleCydRoute(
       ...(typeof body.voiceEnabled === "boolean" ? { voiceEnabled: body.voiceEnabled } : {}),
       ...(typeof body.chimesEnabled === "boolean" ? { chimesEnabled: body.chimesEnabled } : {}),
       ...(typeof body.muted === "boolean" ? { muted: body.muted } : {}),
-      ...(body.view === "face" || body.view === "overview" ? { view: body.view } : {}),
+      ...(body.view === "face" || body.view === "overview" || body.view === "feed" || body.view === "widgets"
+        ? { view: body.view }
+        : {}),
+      ...(typeof body.speakerGain === "number" ? { speakerGain: body.speakerGain } : {}),
     });
     sendJson(req, res, 200, { ok: true, status: ctx.cyd.getStatus() });
     return true;

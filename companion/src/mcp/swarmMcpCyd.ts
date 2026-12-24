@@ -1,6 +1,13 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { A2UI_ACCENTS, A2UI_BUTTON_STYLES, A2UI_LAYOUTS, type A2uiSurfaceInput } from "../a2uiCatalog.js";
+import {
+  A2UI_ACCENTS,
+  A2UI_BUTTON_STYLES,
+  A2UI_LAYOUTS,
+  A2UI_TABS,
+  A2UI_WIDGET_KINDS,
+  type A2uiSurfaceInput,
+} from "../a2uiCatalog.js";
 import type { CydChimeKind } from "../cydAgentHarness.js";
 import { SWARM_MOODS } from "../protocol.js";
 import type { SwarmMcpDeps } from "./swarmMcpServer.js";
@@ -27,6 +34,7 @@ export function registerSwarmCydTools(server: McpServer, deps: SwarmMcpDeps): vo
       inputSchema: {
         surfaceId: z.string().min(1).max(24).optional(),
         layout: z.enum(A2UI_LAYOUTS).optional(),
+        activeTab: z.enum(A2UI_TABS).optional(),
         title: z.string().max(24).optional(),
         badge: z.string().max(14).optional(),
         mood: z.enum(SWARM_MOODS).optional(),
@@ -35,12 +43,46 @@ export function registerSwarmCydTools(server: McpServer, deps: SwarmMcpDeps): vo
         subtext: z.string().max(34).optional(),
         body: z.string().max(96).optional(),
         progress: z.number().int().min(-1).max(100).optional(),
+        metrics: z
+          .array(
+            z.object({
+              label: z.string().max(10),
+              value: z.union([z.string().max(10), z.number()]),
+              accent: z.enum(A2UI_ACCENTS).optional(),
+            }),
+          )
+          .max(3)
+          .optional(),
+        widgets: z
+          .array(
+            z.object({
+              id: z.string().min(1).max(18),
+              kind: z.enum(A2UI_WIDGET_KINDS),
+              label: z.string().min(1).max(20),
+              value: z.union([z.number(), z.boolean()]),
+              disabled: z.boolean().optional(),
+              accent: z.enum(A2UI_ACCENTS).optional(),
+            }),
+          )
+          .max(4)
+          .optional(),
+        feedItems: z
+          .array(
+            z.object({
+              tag: z.string().max(6),
+              text: z.string().max(34),
+              accent: z.enum(A2UI_ACCENTS).optional(),
+            }),
+          )
+          .max(5)
+          .optional(),
         buttons: z
           .array(
             z.object({
               id: z.string().min(1).max(20),
               label: z.string().min(1).max(14),
               style: z.enum(A2UI_BUTTON_STYLES).optional(),
+              disabled: z.boolean().optional(),
             }),
           )
           .max(4)
@@ -134,6 +176,8 @@ export function registerSwarmCydTools(server: McpServer, deps: SwarmMcpDeps): vo
         chime: z.string(),
         audioId: z.number(),
         audioLen: z.number(),
+        speakerGain: z.number(),
+        calibrateSeq: z.number(),
         activeSurface: AnyObj,
         commentary: z.array(AnyObj),
         lastAction: AnyObj.nullable(),

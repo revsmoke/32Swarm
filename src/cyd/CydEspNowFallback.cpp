@@ -79,6 +79,7 @@ bool CydEspNowFallback::begin(uint8_t wifiChannel, uint8_t outSelfMac[6]) {
     WiFi.mode(WIFI_STA);
     WiFi.disconnect(false, false);
     WiFi.setSleep(false);
+    WiFi.setTxPower(WIFI_POWER_15dBm);
     delay(30);
 
     uint8_t mac[6] = {0};
@@ -91,6 +92,7 @@ bool CydEspNowFallback::begin(uint8_t wifiChannel, uint8_t outSelfMac[6]) {
 
 bool CydEspNowFallback::restoreChannel(uint8_t wifiChannel) {
     WiFi.setSleep(false);
+    WiFi.setTxPower(WIFI_POWER_15dBm);
     esp_wifi_set_promiscuous(true);
     esp_wifi_set_channel(wifiChannel, WIFI_SECOND_CHAN_NONE);
     esp_wifi_set_promiscuous(false);

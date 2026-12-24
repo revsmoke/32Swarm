@@ -1,4 +1,5 @@
 #include "A2uiMicro.h"
+#include "A2uiWidgets.h"
 
 #include <cctype>
 #include <cstdio>
@@ -93,6 +94,8 @@ bool skipVal(const char*& p) {
 A2uiLayout parseLayout(const char* s) {
     if (std::strcmp(s, "card") == 0)     return A2uiLayout::Card;
     if (std::strcmp(s, "overview") == 0) return A2uiLayout::Overview;
+    if (std::strcmp(s, "feed") == 0)     return A2uiLayout::Feed;
+    if (std::strcmp(s, "widgets") == 0)  return A2uiLayout::Widgets;
     return A2uiLayout::Face;
 }
 
@@ -272,6 +275,8 @@ bool parseA2uiSyncJson(const char* body, A2uiSurfaceState& out) {
         } else if (std::strcmp(k, "layout") == 0) {
             if (*p == '"' && parseStr(p, tmp, sizeof(tmp))) out.layout = parseLayout(tmp);
             else ok = skipVal(p);
+        } else if (std::strcmp(k, "activeTab") == 0) {
+            ok = (*p == '"') ? parseStr(p, out.activeTab, sizeof(out.activeTab)) : skipVal(p);
         } else if (std::strcmp(k, "title") == 0) {
             ok = (*p == '"') ? parseStr(p, out.title, sizeof(out.title)) : skipVal(p);
         } else if (std::strcmp(k, "badge") == 0) {
@@ -297,6 +302,12 @@ bool parseA2uiSyncJson(const char* body, A2uiSurfaceState& out) {
             ok = parseTilesArray(p, out);
         } else if (std::strcmp(k, "buttons") == 0) {
             ok = parseButtonsArray(p, out);
+        } else if (std::strcmp(k, "metrics") == 0) {
+            ok = parseA2uiMetricsArray(p, out);
+        } else if (std::strcmp(k, "widgets") == 0) {
+            ok = parseA2uiWidgetsArray(p, out);
+        } else if (std::strcmp(k, "feedItems") == 0) {
+            ok = parseA2uiFeedArray(p, out);
         } else if (std::strcmp(k, "chimeId") == 0) {
             if (!parseUint32(p, out.chimeId)) ok = skipVal(p);
         } else if (std::strcmp(k, "chime") == 0) {
@@ -307,6 +318,10 @@ bool parseA2uiSyncJson(const char* body, A2uiSurfaceState& out) {
             if (!parseUint32(p, out.audioLen)) ok = skipVal(p);
         } else if (std::strcmp(k, "calibrateSeq") == 0) {
             if (!parseUint32(p, out.calibrateSeq)) ok = skipVal(p);
+        } else if (std::strcmp(k, "speakerGain") == 0) {
+            uint32_t gv = 55;
+            if (parseUint32(p, gv)) out.speakerGain = static_cast<uint8_t>(gv > 100u ? 100u : gv);
+            else ok = skipVal(p);
         } else if (std::strcmp(k, "muted") == 0) {
             if (!parseBool(p, out.muted)) ok = skipVal(p);
         } else {
@@ -325,14 +340,15 @@ bool parseA2uiSyncJson(const char* body, A2uiSurfaceState& out) {
 }
 
 size_t computeA2uiButtonRects(uint8_t buttonCount, int16_t areaY, int16_t areaH,
-                              TouchRect outRects[MAX_A2UI_BUTTONS]) {
+                              TouchRect outRects[MAX_A2UI_BUTTONS],
+                              bool allowTwoRow) {
     if (!outRects || buttonCount == 0u || areaH <= 0) return 0u;
     const size_t n = (buttonCount > MAX_A2UI_BUTTONS) ? MAX_A2UI_BUTTONS : buttonCount;
-    constexpr int16_t kMargin = 8;
-    constexpr int16_t kGap = 6;
-    const int16_t usableW = CYD_SCREEN_W - 2 * kMargin;
+    const int16_t kMargin = (n == 4u && !allowTwoRow) ? 6 : 8;
+    const int16_t kGap = (n == 4u && !allowTwoRow) ? 4 : 6;
+    const int16_t usableW = static_cast<int16_t>(CYD_SCREEN_W - 2 * kMargin);
 
-    if (n <= 3u) {
+    if (n <= 3u || !allowTwoRow) {
         const int16_t btnW = static_cast<int16_t>((usableW - static_cast<int16_t>(n - 1u) * kGap) / static_cast<int16_t>(n));
         const int16_t btnH = (areaH > 42) ? 40 : (areaH - 4);
         const int16_t y = static_cast<int16_t>(areaY + (areaH - btnH) / 2);
@@ -415,9 +431,12 @@ CydRedrawKind computeCydRedrawKind(bool forceFull,
                                    const char* badge, const char* lastBadge,
                                    int8_t flashIdx, int8_t lastFlashIdx,
                                    bool animDue,
-                                   uint8_t btnCount, uint8_t lastBtnCount) {
-    const bool gridChanged = (btnCount == 4u) != (lastBtnCount == 4u);
-    if (forceFull || lastRev == 0xFFFFFFFFu || layout != lastLayout || gridChanged) {
+                                   uint8_t btnCount, uint8_t lastBtnCount,
+                                   bool hasTabs, bool lastHasTabs) {
+    const bool twoRow = (btnCount == 4u) && !hasTabs && (layout == A2uiLayout::Card);
+    const bool lastTwoRow = (lastBtnCount == 4u) && !lastHasTabs && (lastLayout == A2uiLayout::Card);
+    if (forceFull || lastRev == 0xFFFFFFFFu || layout != lastLayout ||
+        hasTabs != lastHasTabs || twoRow != lastTwoRow) {
         return CydRedrawKind::Full;
     }
     const char* b1 = badge ? badge : "";

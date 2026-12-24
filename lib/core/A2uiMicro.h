@@ -9,6 +9,10 @@ namespace core {
 
 constexpr size_t MAX_A2UI_TILES = 8;
 constexpr size_t MAX_A2UI_BUTTONS = 4;
+constexpr size_t MAX_A2UI_METRICS = 3;
+constexpr size_t MAX_A2UI_WIDGETS = 4;
+constexpr size_t MAX_A2UI_FEED = 5;
+constexpr size_t A2UI_TAB_COUNT = 4;
 constexpr size_t A2UI_MAX_AUDIO_LEN = 45056;
 constexpr int16_t CYD_SCREEN_W = 320;
 constexpr int16_t CYD_SCREEN_H = 240;
@@ -16,7 +20,9 @@ constexpr int16_t CYD_SCREEN_H = 240;
 enum class A2uiLayout : uint8_t {
     Face = 0,
     Card = 1,
-    Overview = 2
+    Overview = 2,
+    Feed = 3,
+    Widgets = 4
 };
 
 enum class A2uiAccent : uint8_t {
@@ -50,11 +56,39 @@ struct A2uiButton {
     bool disabled = false;
 };
 
+enum class A2uiWidgetKind : uint8_t {
+    Toggle = 0,
+    Check = 1,
+    Slider = 2
+};
+
+struct A2uiMetric {
+    char label[12] = "";
+    char value[14] = "";
+    A2uiAccent accent = A2uiAccent::Cyan;
+};
+
+struct A2uiWidget {
+    char id[24] = "";
+    A2uiWidgetKind kind = A2uiWidgetKind::Toggle;
+    char label[22] = "";
+    uint8_t value = 0;
+    bool disabled = false;
+    A2uiAccent accent = A2uiAccent::Cyan;
+};
+
+struct A2uiFeedItem {
+    char tag[10] = "";
+    char text[38] = "";
+    A2uiAccent accent = A2uiAccent::Cyan;
+};
+
 struct A2uiSurfaceState {
     bool ok = false;
     uint32_t rev = 0;
     char surfaceId[28] = "swarm_face";
     A2uiLayout layout = A2uiLayout::Face;
+    char activeTab[12] = "";
     char title[28] = "32SWARM COMMANDER";
     char badge[18] = "";
     SwarmMood mood = SwarmMood::Idle;
@@ -67,11 +101,18 @@ struct A2uiSurfaceState {
     uint8_t tileCount = 0;
     A2uiButton buttons[MAX_A2UI_BUTTONS];
     uint8_t buttonCount = 0;
+    A2uiMetric metrics[MAX_A2UI_METRICS];
+    uint8_t metricCount = 0;
+    A2uiWidget widgets[MAX_A2UI_WIDGETS];
+    uint8_t widgetCount = 0;
+    A2uiFeedItem feedItems[MAX_A2UI_FEED];
+    uint8_t feedCount = 0;
     uint32_t chimeId = 0;
     char chime[16] = "";
     uint32_t audioId = 0;
     uint32_t audioLen = 0;
     uint32_t calibrateSeq = 0;
+    uint8_t speakerGain = 55;
     bool muted = false;
 };
 
@@ -85,7 +126,8 @@ struct TouchRect {
 bool parseA2uiSyncJson(const char* body, A2uiSurfaceState& out);
 
 size_t computeA2uiButtonRects(uint8_t buttonCount, int16_t areaY, int16_t areaH,
-                              TouchRect outRects[MAX_A2UI_BUTTONS]);
+                              TouchRect outRects[MAX_A2UI_BUTTONS],
+                              bool allowTwoRow = true);
 
 int hitTestA2uiButtons(int16_t tx, int16_t ty,
                        const TouchRect rects[MAX_A2UI_BUTTONS], size_t count);
@@ -127,7 +169,8 @@ CydRedrawKind computeCydRedrawKind(bool forceFull,
                                    const char* badge, const char* lastBadge,
                                    int8_t flashIdx, int8_t lastFlashIdx,
                                    bool animDue,
-                                   uint8_t btnCount = 0, uint8_t lastBtnCount = 0);
+                                   uint8_t btnCount = 0, uint8_t lastBtnCount = 0,
+                                   bool hasTabs = false, bool lastHasTabs = false);
 
 bool isIdentifySurface(const A2uiSurfaceState& surface);
 

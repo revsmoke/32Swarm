@@ -15,6 +15,8 @@ public:
     void begin();
     void setMuted(bool muted) { muted_ = muted; }
     bool isMuted() const { return muted_; }
+    void setSpeakerGain(uint8_t gainPct);
+    uint8_t speakerGain() const { return speakerGainPct_; }
 
     void playSequence(const ToneStep* steps, size_t count);
     void playChimeByName(const char* name);
@@ -26,4 +28,5 @@ private:
     void rampDac(uint8_t fromLevel, uint8_t toLevel);
 
     bool muted_ = false;
+    uint8_t speakerGainPct_ = 55;
 };

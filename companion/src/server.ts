@@ -97,7 +97,6 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
     transport.send(cmd);
     if (transport.isWifiConductorActive?.()) wifiCommandQueue.enqueue(cmd);
   };
-  const cyd = new CydAgentHarness({ store, questions, roster, tts: cydTts, dispatch: dispatchCommand });
 
   const commandTransport: Transport = {
     send: dispatchCommand,
@@ -165,6 +164,11 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
     options.demoIntervalMs ?? 3500,
     () => broadcastSnapshot(),
   );
+  const cyd = new CydAgentHarness({
+    store, questions, roster, tts: cydTts, dispatch: dispatchCommand,
+    isDemoRunning: () => demo.isRunning(),
+    setDemoRunning: (run) => { if (run) demo.start(); else demo.stop(); },
+  });
 
   const unsubTransport = transport.onMessage((msg) => {
     if (msg.type === "wifi_ap") { networkAdmin.recordWifiAp(msg); return; }

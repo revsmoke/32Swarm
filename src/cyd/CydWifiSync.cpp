@@ -128,6 +128,7 @@ CydWifiSync::PollStatus CydWifiSync::pollSync(const uint8_t selfMac[6],
             lastConnectCheckMs_ = nowMs;
             WiFi.mode(WIFI_STA);
             WiFi.setSleep(false);
+            WiFi.setTxPower(WIFI_POWER_15dBm);
             WiFi.begin(ssid_, pass_);
             return PollStatus::Idle;
         }

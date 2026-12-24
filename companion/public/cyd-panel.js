@@ -1,206 +1,9 @@
 /**
- * CYD 2.8" Mobile AI Commander (A2UI + Audio) HUD console bay.
+ * CYD 2.8" Mobile AI Commander (A2UI v0.9 + Audio) HUD console bay.
  * Strictly uses .textContent / DOM APIs (zero innerHTML).
  */
 
-const ACCENT_HEX = {
-  cyan: "#38bdf8",
-  emerald: "#34d399",
-  amber: "#fbbf24",
-  lime: "#a3e635",
-  rose: "#fb7185",
-  indigo: "#818cf8",
-  white: "#e2e8f0",
-};
-
-const BTN_PALETTE = {
-  disabled: { fill: "#0a0e16", stroke: "#1e293b", text: "#475569" },
-  primary: { fill: "#0e2a3f", stroke: "#38bdf8", text: "#f8fafc" },
-  secondary: { fill: "#162032", stroke: "#475569", text: "#f8fafc" },
-  success: { fill: "#0f3d2e", stroke: "#34d399", text: "#f8fafc" },
-  danger: { fill: "#3f1420", stroke: "#fb7185", text: "#f8fafc" },
-  ghost: { fill: "#0d131f", stroke: "#334155", text: "#cbd5e1" },
-};
-
-const MOOD_HEX = {
-  idle: "#e2e8f0",
-  thinking: "#38bdf8",
-  coding: "#34d399",
-  needs_input: "#fbbf24",
-  done: "#a3e635",
-  error: "#fb7185",
-  sleep: "#818cf8",
-};
-
-function drawColorFace(ctx, mood, cx, cy, nowMs, color) {
-  ctx.fillStyle = color;
-  const blink = mood === "idle" && Math.floor(nowMs / 120) % 36 === 18;
-  if (mood === "sleep" || blink) {
-    ctx.fillRect(cx - 34, cy - 2, 22, 5);
-    ctx.fillRect(cx + 12, cy - 2, 22, 5);
-    if (mood === "sleep") {
-      ctx.font = "bold 12px ui-monospace, Menlo, monospace";
-      ctx.textAlign = "left";
-      ctx.fillText("zZ", cx + 38, cy - 12 - (Math.floor(nowMs / 400) % 4));
-    }
-    return;
-  }
-  if (mood === "error") {
-    const shake = Math.floor(nowMs / 90) % 2 === 0 ? -2 : 2;
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 4;
-    for (const ex of [cx - 22 + shake, cx + 22 + shake]) {
-      ctx.beginPath();
-      ctx.moveTo(ex - 9, cy - 9); ctx.lineTo(ex + 9, cy + 9);
-      ctx.moveTo(ex + 9, cy - 9); ctx.lineTo(ex - 9, cy + 9);
-      ctx.stroke();
-    }
-    return;
-  }
-  if (mood === "done") {
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 4;
-    for (const ex of [cx - 22, cx + 22]) {
-      ctx.beginPath();
-      ctx.arc(ex, cy + 4, 10, Math.PI * 1.15, Math.PI * 1.85);
-      ctx.stroke();
-    }
-    return;
-  }
-  const h = mood === "coding" ? 13 : 24;
-  const dx = mood === "thinking" ? [-5, 0, 5, 0][Math.floor(nowMs / 350) % 4] : 0;
-  ctx.fillRect(cx - 34 + dx, cy - h / 2, 22, h);
-  ctx.fillRect(cx + 12 + dx, cy - h / 2, 22, h);
-  ctx.fillStyle = "#06090f";
-  ctx.fillRect(cx - 29 + dx, cy - h / 2 + 4, 5, 5);
-  ctx.fillRect(cx + 17 + dx, cy - h / 2 + 4, 5, 5);
-  if (mood === "needs_input") {
-    ctx.fillStyle = color;
-    const bounce = Math.round(Math.sin(nowMs / 150) * 3);
-    ctx.fillRect(cx + 44, cy - 15 + bounce, 6, 18);
-    ctx.fillRect(cx + 44, cy + 7 + bounce, 6, 6);
-  }
-}
-
-function drawCydCanvas(canvas, surface, nowMs) {
-  const ctx = canvas?.getContext("2d");
-  if (!ctx || !surface) return;
-  const W = canvas.width;
-  const H = canvas.height;
-  const accent = ACCENT_HEX[surface.accent] || ACCENT_HEX.cyan;
-
-  ctx.fillStyle = "#060910";
-  ctx.fillRect(0, 0, W, H);
-
-  // Header strip
-  ctx.fillStyle = "#0e1522";
-  ctx.fillRect(0, 0, W, 26);
-  ctx.fillStyle = accent;
-  ctx.fillRect(0, 25, W, 2);
-
-  ctx.font = "bold 11px ui-monospace, Menlo, monospace";
-  ctx.textBaseline = "middle";
-  ctx.textAlign = "left";
-  ctx.fillStyle = accent;
-  ctx.fillText((surface.title || "32SWARM COMMANDER").slice(0, 22), 10, 13);
-
-  if (surface.badge) {
-    ctx.textAlign = "right";
-    ctx.fillStyle = "#e2e8f0";
-    ctx.fillText(surface.badge.slice(0, 12), W - 10, 13);
-  }
-
-  const tiles = Array.isArray(surface.tiles) ? surface.tiles.slice(0, 8) : [];
-  if (surface.layout === "overview") {
-    const cols = 4;
-    const tileW = 70;
-    const tileH = 54;
-    tiles.forEach((t, i) => {
-      const x = 10 + (i % cols) * (tileW + 6);
-      const y = 38 + Math.floor(i / cols) * (tileH + 8);
-      const c = MOOD_HEX[t.mood] || "#e2e8f0";
-      ctx.fillStyle = "#111927";
-      ctx.fillRect(x, y, tileW, tileH);
-      ctx.strokeStyle = c;
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(x + 0.5, y + 0.5, tileW - 1, tileH - 1);
-      ctx.fillStyle = c;
-      ctx.font = "bold 10px ui-monospace, Menlo, monospace";
-      ctx.textAlign = "left";
-      ctx.fillText(t.slot > 0 ? `#${t.slot}` : "VRT", x + 6, y + 14);
-      ctx.fillStyle = "#f1f5f9";
-      ctx.fillText((t.label || "").slice(0, 9), x + 6, y + 30);
-      ctx.fillStyle = "#94a3b8";
-      ctx.font = "9px ui-monospace, Menlo, monospace";
-      ctx.fillText((t.mood || "idle").replace("_", " ").slice(0, 9), x + 6, y + 44);
-    });
-  } else if (surface.layout === "face") {
-    drawColorFace(ctx, surface.mood || "idle", W / 2, 76, nowMs, accent);
-    ctx.textAlign = "center";
-    ctx.fillStyle = "#f8fafc";
-    ctx.font = "bold 13px ui-monospace, Menlo, monospace";
-    ctx.fillText((surface.headline || "").slice(0, 28), W / 2, 124);
-    ctx.fillStyle = "#94a3b8";
-    ctx.font = "11px ui-monospace, Menlo, monospace";
-    ctx.fillText((surface.subtext || "").slice(0, 34), W / 2, 144);
-    if (tiles.length > 0) {
-      const stripY = 166;
-      const chipW = Math.floor((W - 20 - (Math.min(tiles.length, 6) - 1) * 4) / Math.min(tiles.length, 6));
-      tiles.slice(0, 6).forEach((t, i) => {
-        const x = 10 + i * (chipW + 4);
-        const c = MOOD_HEX[t.mood] || "#e2e8f0";
-        ctx.fillStyle = "#111927";
-        ctx.fillRect(x, stripY, chipW, 24);
-        ctx.fillStyle = c;
-        ctx.fillRect(x, stripY, chipW, 3);
-        ctx.font = "bold 9px ui-monospace, Menlo, monospace";
-        ctx.textAlign = "center";
-        ctx.fillText((t.slot > 0 ? `#${t.slot}` : "VRT"), x + chipW / 2, stripY + 15);
-      });
-    }
-  } else {
-    ctx.textAlign = "left";
-    ctx.fillStyle = accent;
-    ctx.font = "bold 15px ui-monospace, Menlo, monospace";
-    ctx.fillText((surface.headline || "").slice(0, 26), 14, 54);
-    ctx.fillStyle = "#cbd5e1";
-    ctx.font = "11px ui-monospace, Menlo, monospace";
-    ctx.fillText((surface.subtext || "").slice(0, 34), 14, 78);
-    ctx.fillStyle = "#94a3b8";
-    ctx.font = "11px ui-monospace, Menlo, monospace";
-    const body = String(surface.body || "");
-    ctx.fillText(body.slice(0, 38), 14, 106);
-    if (body.length > 38) ctx.fillText(body.slice(38, 76), 14, 124);
-
-    if (typeof surface.progress === "number" && surface.progress >= 0) {
-      ctx.fillStyle = "#162033";
-      ctx.fillRect(14, 144, W - 28, 12);
-      ctx.fillStyle = accent;
-      ctx.fillRect(14, 144, Math.round(((W - 28) * Math.min(100, surface.progress)) / 100), 12);
-    }
-  }
-
-  // Footer button bar preview
-  const buttons = Array.isArray(surface.buttons) ? surface.buttons.slice(0, 4) : [];
-  if (buttons.length > 0) {
-    const gap = 6;
-    const bw = Math.floor((W - 20 - (buttons.length - 1) * gap) / buttons.length);
-    buttons.forEach((b, i) => {
-      const x = 10 + i * (bw + gap);
-      const y = H - 36;
-      const pal = b.disabled ? BTN_PALETTE.disabled : BTN_PALETTE[b.style] || BTN_PALETTE.secondary;
-      ctx.fillStyle = pal.fill;
-      ctx.fillRect(x, y, bw, 26);
-      ctx.strokeStyle = pal.stroke;
-      ctx.lineWidth = 1;
-      ctx.strokeRect(x + 0.5, y + 0.5, bw - 1, 25);
-      ctx.fillStyle = pal.text;
-      ctx.font = "bold 10px ui-monospace, Menlo, monospace";
-      ctx.textAlign = "center";
-      ctx.fillText((b.label || "").slice(0, 10), x + bw / 2, y + 13);
-    });
-  }
-}
+import { drawCydCanvas, hitTestCydCanvas } from "./cyd-canvas-renderer.js";
 
 function scrollIntoViewAsync(element, options, scroller = window) {
   const result = element.scrollIntoView(options);
@@ -250,7 +53,11 @@ export function initCydPanel() {
 
   function setFeedback(text, kind = "info") {
     if (!feedbackEl) return;
-    if (!text) { feedbackEl.hidden = true; feedbackEl.textContent = ""; return; }
+    if (!text) {
+      feedbackEl.hidden = true;
+      feedbackEl.textContent = "";
+      return;
+    }
     feedbackEl.hidden = false;
     feedbackEl.classList.toggle("ok", kind === "ok");
     feedbackEl.classList.toggle("err", kind === "err");
@@ -339,6 +146,24 @@ export function initCydPanel() {
     }
   }
 
+  canvas.addEventListener("click", (ev) => {
+    const surf = current?.activeSurface;
+    if (!surf) return;
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const cx = ((ev.clientX - rect.left) / rect.width) * canvas.width;
+    const cy = ((ev.clientY - rect.top) / rect.height) * canvas.height;
+    const hit = hitTestCydCanvas(surf, cx, cy);
+    if (!hit) return;
+    void postJson("/api/cyd/action", {
+      surfaceId: surf.surfaceId,
+      actionId: hit.actionId,
+      ...(hit.payload ? { payload: hit.payload } : {}),
+    })
+      .then(() => setFeedback(`Tapped ${hit.actionId} on preview`, "ok"))
+      .catch((err) => setFeedback(err.message, "err"));
+  });
+
   speakForm?.addEventListener("submit", (e) => {
     e.preventDefault();
     const text = (speakInput?.value || "").trim();
@@ -408,11 +233,19 @@ export function initCydPanel() {
       surfaceId: "hud_a2ui_demo",
       layout: "card",
       accent: "cyan",
-      title: "A2UI DEMO",
-      badge: "v1.0",
-      headline: "CYD Commander Ready",
-      subtext: "Declarative A2UI surface live",
-      body: "Tap any touch action below or from the CYD 2.8\" screen.",
+      title: "DEPLOY GATE",
+      badge: "A2UI v0.9",
+      headline: "Release v3.0 Ready",
+      subtext: "Check pre-flight items & tap Ship",
+      metrics: [
+        { label: "TESTS", value: "100%", accent: "emerald" },
+        { label: "NODES", value: "7 LIVE", accent: "cyan" },
+        { label: "RISK", value: "LOW", accent: "lime" },
+      ],
+      widgets: [
+        { id: "qa_ok", kind: "check", label: "QA Sign-Off Verified", value: 1, accent: "emerald" },
+        { id: "backup_ok", kind: "check", label: "Snapshot Created", value: 0, accent: "amber" },
+      ],
       progress: 82,
       chime: "done",
       buttons: [
