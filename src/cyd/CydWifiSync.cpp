@@ -256,7 +256,7 @@ bool CydWifiSync::postAction(const uint8_t selfMac[6],
     WiFiClient plain;
     WiFiClientSecure tls;
     if (!beginHttp(http, plain, tls, fullUrl)) return false;
-    http.setTimeout(HTTP_TIMEOUT_MS);
+    http.setTimeout(4500);
     http.addHeader("Content-Type", "application/json");
     attachAuthHeader(http, token_);
 

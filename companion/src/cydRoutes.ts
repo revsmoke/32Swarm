@@ -113,6 +113,12 @@ export async function handleCydRoute(
     return true;
   }
 
+  if (method === "POST" && pathname === "/api/cyd/calibrate") {
+    const calibrateSeq = ctx.cyd.requestTouchCalibration();
+    sendJson(req, res, 200, { ok: true, calibrateSeq, online: ctx.cyd.getStatus().online });
+    return true;
+  }
+
   if (method === "POST" && (pathname === "/api/cyd/a2ui" || pathname === "/api/cyd/speak" || pathname === "/api/cyd/settings")) {
     if (!isJsonContentType(req)) {
       sendJson(req, res, 415, { error: "Content-Type must be application/json" });

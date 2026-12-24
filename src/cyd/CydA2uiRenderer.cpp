@@ -246,31 +246,36 @@ void CydA2uiRenderer::drawButtons(cyd::CydLgfx& tft, const core::A2uiSurfaceStat
     for (size_t i = 0; i < buttonCount_; ++i) {
         const auto& r = buttonRects_[i];
         const auto& b = s.buttons[i];
-        const bool flash = (static_cast<int8_t>(i) == flashIdx);
+        const bool flash = (!b.disabled) && (static_cast<int8_t>(i) == flashIdx);
 
-        uint32_t fill = cydface::COL_PANEL;
-        uint32_t border = cydface::COL_BORDER;
+        uint32_t fill = 0x162032u;
+        uint32_t border = 0x475569u;
         uint32_t fg = cydface::COL_WHITE;
 
-        if (flash) {
-            fill = cydface::COL_WHITE;
+        if (b.disabled) {
+            fill = 0x0A0E16u;
+            border = 0x1E293Bu;
+            fg = 0x475569u;
+        } else if (flash) {
+            fill = cydface::COL_CYAN;
             border = cydface::COL_WHITE;
             fg = cydface::COL_BG;
         } else {
             switch (b.style) {
                 case core::A2uiButtonStyle::Primary:
-                    fill = accent; border = accent; fg = cydface::COL_BG; break;
+                    fill = 0x0E2A3Fu; border = cydface::COL_CYAN; fg = cydface::COL_WHITE; break;
                 case core::A2uiButtonStyle::Success:
-                    fill = cydface::COL_EMERALD; border = cydface::COL_EMERALD; fg = cydface::COL_BG; break;
+                    fill = 0x0F3D2Eu; border = cydface::COL_EMERALD; fg = cydface::COL_WHITE; break;
                 case core::A2uiButtonStyle::Danger:
-                    fill = cydface::COL_ROSE; border = cydface::COL_ROSE; fg = cydface::COL_BG; break;
+                    fill = 0x3F1420u; border = cydface::COL_ROSE; fg = cydface::COL_WHITE; break;
                 case core::A2uiButtonStyle::Ghost:
-                    fill = cydface::COL_BG; border = cydface::COL_BORDER; fg = cydface::COL_MUTED; break;
+                    fill = 0x0D131Fu; border = 0x334155u; fg = 0xCBD5E1u; break;
                 case core::A2uiButtonStyle::Secondary:
                 default:
-                    fill = cydface::COL_PANEL; border = accent; fg = cydface::COL_WHITE; break;
+                    fill = 0x162032u; border = 0x475569u; fg = cydface::COL_WHITE; break;
             }
         }
+        (void)accent;
 
         tft.fillRoundRect(r.x, r.y, r.w, r.h, 7, fill);
         tft.drawRoundRect(r.x, r.y, r.w, r.h, 7, border);
@@ -355,7 +360,9 @@ void CydA2uiRenderer::render(cyd::CydLgfx& tft,
         forceFull, surface.rev, lastRev_, surface.layout, lastLayout_,
         badge, lastLinkBadge_, flashButtonIdx, lastFlashIdx_, animDue);
 
-    const uint32_t accent = cydface::accentHex(surface.accent);
+    const uint32_t accent = (surface.accent == core::A2uiAccent::White)
+        ? cydface::COL_CYAN
+        : cydface::accentHex(surface.accent);
 
     if (kind == core::CydRedrawKind::Full) {
         tft.fillScreen(cydface::COL_BG);

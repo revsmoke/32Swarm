@@ -13,6 +13,15 @@ const ACCENT_HEX = {
   white: "#e2e8f0",
 };
 
+const BTN_PALETTE = {
+  disabled: { fill: "#0a0e16", stroke: "#1e293b", text: "#475569" },
+  primary: { fill: "#0e2a3f", stroke: "#38bdf8", text: "#f8fafc" },
+  secondary: { fill: "#162032", stroke: "#475569", text: "#f8fafc" },
+  success: { fill: "#0f3d2e", stroke: "#34d399", text: "#f8fafc" },
+  danger: { fill: "#3f1420", stroke: "#fb7185", text: "#f8fafc" },
+  ghost: { fill: "#0d131f", stroke: "#334155", text: "#cbd5e1" },
+};
+
 const MOOD_HEX = {
   idle: "#e2e8f0",
   thinking: "#38bdf8",
@@ -179,12 +188,13 @@ function drawCydCanvas(canvas, surface, nowMs) {
     buttons.forEach((b, i) => {
       const x = 10 + i * (bw + gap);
       const y = H - 36;
-      ctx.fillStyle = b.style === "success" ? "#14532d" : b.style === "danger" ? "#7f1d1d" : b.style === "primary" ? "#0c4a6e" : "#182234";
+      const pal = b.disabled ? BTN_PALETTE.disabled : BTN_PALETTE[b.style] || BTN_PALETTE.secondary;
+      ctx.fillStyle = pal.fill;
       ctx.fillRect(x, y, bw, 26);
-      ctx.strokeStyle = b.style === "success" ? "#34d399" : b.style === "danger" ? "#fb7185" : b.style === "primary" ? "#38bdf8" : "#334155";
+      ctx.strokeStyle = pal.stroke;
       ctx.lineWidth = 1;
       ctx.strokeRect(x + 0.5, y + 0.5, bw - 1, 25);
-      ctx.fillStyle = "#f8fafc";
+      ctx.fillStyle = pal.text;
       ctx.font = "bold 10px ui-monospace, Menlo, monospace";
       ctx.textAlign = "center";
       ctx.fillText((b.label || "").slice(0, 10), x + bw / 2, y + 13);
@@ -225,6 +235,7 @@ export function initCydPanel() {
   const chimeBtn = document.getElementById("cyd-chime-btn");
   const voiceBtn = document.getElementById("cyd-voice-btn");
   const chimesBtn = document.getElementById("cyd-chimes-btn");
+  const calibrateBtn = document.getElementById("cyd-calibrate-btn");
   const demoBtn = document.getElementById("cyd-demo-a2ui-btn");
   const clearBtn = document.getElementById("cyd-clear-a2ui-btn");
   const wifiHintEl = document.getElementById("cyd-wifi-hint");
@@ -286,17 +297,19 @@ export function initCydPanel() {
 
     const surf = cydStatus.activeSurface;
     const btns = Array.isArray(surf?.buttons) ? surf.buttons : [];
-    const btnKey = `${surf?.surfaceId || ""}:${btns.map((b) => `${b.id}:${b.label}:${b.style}`).join("|")}`;
+    const btnKey = `${surf?.surfaceId || ""}:${btns.map((b) => `${b.id}:${b.label}:${b.style}:${b.disabled ? "1" : "0"}`).join("|")}`;
     if (btnKey !== renderedButtonsKey) {
       renderedButtonsKey = btnKey;
       const frag = document.createDocumentFragment();
       for (const b of btns) {
         const btn = document.createElement("button");
         btn.type = "button";
-        btn.className = b.style === "primary" || b.style === "success" ? "btn btn-primary btn-sm" : "btn btn-sm";
+        btn.disabled = Boolean(b.disabled);
+        btn.className = !b.disabled && (b.style === "primary" || b.style === "success") ? "btn btn-primary btn-sm" : "btn btn-sm";
         btn.dataset.cydAction = b.id;
         btn.textContent = b.label;
         btn.addEventListener("click", () => {
+          if (btn.disabled) return;
           void postJson("/api/cyd/action", { surfaceId: surf.surfaceId, actionId: b.id })
             .then(() => setFeedback(`Tapped "${b.label}" on ${surf.surfaceId}`, "ok"))
             .catch((e) => setFeedback(e.message, "err"));
@@ -372,6 +385,22 @@ export function initCydPanel() {
 
   chimesBtn?.addEventListener("click", () => {
     void postJson("/api/cyd/settings", { chimesEnabled: !(current?.chimesEnabled ?? true) });
+  });
+
+  calibrateBtn?.addEventListener("click", () => {
+    calibrateBtn.disabled = true;
+    void postJson("/api/cyd/calibrate", {})
+      .then((d) => {
+        const online = d.online ?? Boolean(current?.online);
+        setFeedback(
+          online
+            ? "Touch calibration started on CYD — tap the 4 corner crosshairs!"
+            : "Calibration queued — connect CYD Wi-Fi first",
+          "ok",
+        );
+      })
+      .catch((err) => setFeedback(err.message, "err"))
+      .finally(() => { calibrateBtn.disabled = false; });
   });
 
   demoBtn?.addEventListener("click", () => {

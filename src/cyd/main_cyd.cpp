@@ -8,6 +8,7 @@
 #include "CydAudio.h"
 #include "CydBoard.h"
 #include "CydEspNowFallback.h"
+#include "CydTouchCal.h"
 #include "CydWifiSync.h"
 #include "LoraProtocol.h"
 #include "SwarmProtocol.h"
@@ -39,6 +40,8 @@ uint8_t gWifiFailures = 0;
 uint32_t gEspNowFallbackUntilMs = 0;
 uint32_t gLastChimeId = 0;
 uint32_t gLastAudioId = 0;
+uint32_t gLastCalibrateSeq = 0;
+bool gHasCalSeq = false;
 uint32_t gLastTouchMs = 0;
 int8_t gFlashBtnIdx = -1;
 uint32_t gFlashUntilMs = 0;
@@ -64,6 +67,13 @@ void applyWifiSyncSurface(const core::A2uiSurfaceState& next) {
 }
 
 void handleUsbLine(const char* line, uint32_t nowMs) {
+    if (std::strstr(line, "\"cyd_calibrate\"") != nullptr) {
+        cydcal::runAndSaveTouchCalibration(gTft, gAudio);
+        gLastTouchMs = millis();
+        gRenderer.render(gTft, gSurface, currentLinkBadge(), -1, millis(), true);
+        return;
+    }
+
     core::SuperDaemonCommand scmd;
     if (!core::parseSuperDaemonCommand(line, scmd)) return;
 
@@ -115,6 +125,7 @@ void pollUsbSerial(uint32_t nowMs) {
 void handleButtonAction(uint8_t idx, uint32_t nowMs) {
     if (idx >= gSurface.buttonCount) return;
     const auto& btn = gSurface.buttons[idx];
+    if (btn.disabled) return;
 
     gFlashBtnIdx = static_cast<int8_t>(idx);
     gFlashUntilMs = nowMs + FLASH_DURATION_MS;
@@ -221,6 +232,7 @@ void setup() {
     cyd::initGpio();
     gAudio.begin();
     gRenderer.begin(gTft);
+    cydcal::loadTouchCalibration(gTft);
     gWifi.begin();
 
     const bool espOk = gEspNow.begin(cyd::SWARM_WIFI_CHANNEL, gSelfMac);
@@ -274,6 +286,15 @@ void loop() {
                 gLastAudioId = next.audioId;
                 gWifi.fetchAndPlayAudio(next.audioId, next.audioLen, gAudio);
             }
+            if (!gHasCalSeq) {
+                gHasCalSeq = true;
+                gLastCalibrateSeq = next.calibrateSeq;
+            } else if (next.calibrateSeq > gLastCalibrateSeq) {
+                gLastCalibrateSeq = next.calibrateSeq;
+                cydcal::runAndSaveTouchCalibration(gTft, gAudio);
+                gLastTouchMs = millis();
+                gRenderer.render(gTft, gSurface, currentLinkBadge(), -1, millis(), true);
+            }
         } else if (st == CydWifiSync::PollStatus::Failed) {
             if (++gWifiFailures >= WIFI_MAX_FAILURES) {
                 gWifiFailures = 0;
@@ -313,10 +334,9 @@ void loop() {
         const int hit = gRenderer.hitTest(static_cast<int16_t>(tx), static_cast<int16_t>(ty));
         Serial.printf("# CYD touch tx=%u ty=%u hit=%d\n",
                       static_cast<unsigned>(tx), static_cast<unsigned>(ty), hit);
-        if (hit >= 0) {
+        if (hit >= 0 && hit < static_cast<int>(gSurface.buttonCount) &&
+            !gSurface.buttons[hit].disabled) {
             handleButtonAction(static_cast<uint8_t>(hit), nowMs);
-        } else {
-            gAudio.playTap();
         }
     }
 
@@ -347,8 +367,13 @@ void loop() {
                 applyWifiSyncSurface(next);
             }
         }
-    } else if (ev == core::ButtonEvent::LongPress && gSurface.buttonCount > 0u) {
-        handleButtonAction(0, nowMs);
+    } else if (ev == core::ButtonEvent::LongPress) {
+        for (uint8_t i = 0; i < gSurface.buttonCount; ++i) {
+            if (!gSurface.buttons[i].disabled) {
+                handleButtonAction(i, nowMs);
+                break;
+            }
+        }
     }
 
     const bool identifyActive = gEspNow.isIdentifyActive(nowMs) || core::isIdentifySurface(gSurface);

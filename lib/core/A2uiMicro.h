@@ -47,6 +47,7 @@ struct A2uiButton {
     char id[26] = "";
     char label[18] = "";
     A2uiButtonStyle style = A2uiButtonStyle::Secondary;
+    bool disabled = false;
 };
 
 struct A2uiSurfaceState {
@@ -70,6 +71,7 @@ struct A2uiSurfaceState {
     char chime[16] = "";
     uint32_t audioId = 0;
     uint32_t audioLen = 0;
+    uint32_t calibrateSeq = 0;
     bool muted = false;
 };
 

@@ -19,6 +19,7 @@ export interface CydButton {
   id: string;
   label: string;
   style: A2uiButtonStyle;
+  disabled?: boolean;
 }
 
 export interface CydA2uiSurface {
@@ -62,7 +63,7 @@ export interface A2uiSurfaceInput {
   body?: string;
   progress?: number;
   tiles?: Array<{ slot?: number; label?: string; mood?: string }>;
-  buttons?: Array<{ id?: string; label?: string; style?: string }>;
+  buttons?: Array<{ id?: string; label?: string; style?: string; disabled?: boolean }>;
   components?: A2uiComponentSpec[];
   dataModel?: Record<string, unknown>;
 }
@@ -131,7 +132,9 @@ function sanitizeButtons(raw: unknown): CydButton[] {
     const style: A2uiButtonStyle = (A2UI_BUTTON_STYLES as readonly string[]).includes(rawStyle)
       ? (rawStyle as A2uiButtonStyle)
       : "secondary";
-    out.push({ id, label, style });
+    const btn: CydButton = { id, label, style };
+    if (obj.disabled === true) btn.disabled = true;
+    out.push(btn);
   }
   return out;
 }

@@ -1,13 +1,12 @@
 import {
   compileA2uiSurface,
-  moodToAccent,
   type A2uiSurfaceInput,
   type CydA2uiSurface,
-  type CydButton,
   type CydTile,
 } from "./a2uiCatalog.js";
+import { buildCommanderSurface } from "./cydSurfaceBuilder.js";
 import type { CydTtsAudioEngine } from "./cydTtsAudio.js";
-import { normalizeMac, sanitizeAscii, type BoardRecord, type DaemonCommand, type SwarmMood } from "./protocol.js";
+import { normalizeMac, sanitizeAscii, type BoardRecord, type DaemonCommand } from "./protocol.js";
 import type { QuestionManager } from "./questionManager.js";
 import type { SwarmStore } from "./store.js";
 import type { SwarmRosterService } from "./swarmRoster.js";
@@ -29,6 +28,7 @@ export interface CydSyncPayload extends CydA2uiSurface {
   audioId: number;
   audioLen: number;
   muted: boolean;
+  calibrateSeq: number;
 }
 
 export interface CydCommanderStatus {
@@ -44,6 +44,7 @@ export interface CydCommanderStatus {
   chime: CydChimeKind;
   audioId: number;
   audioLen: number;
+  calibrateSeq: number;
   activeSurface: CydA2uiSurface;
   commentary: Array<{ text: string; timestampMs: number }>;
   lastAction: CydActionEvent | null;
@@ -64,9 +65,6 @@ interface CustomSurfaceOverride {
   waiters: Array<(action: CydActionEvent | null) => void>;
 }
 
-const MOOD_PRIORITY: Record<SwarmMood, number> = {
-  error: 6, needs_input: 5, coding: 4, thinking: 3, done: 2, idle: 1, sleep: 0,
-};
 const MAX_COMMENTARY = 12;
 const CYD_OFFLINE_MS = 12000;
 
@@ -92,6 +90,7 @@ export class CydAgentHarness {
   private chime: CydChimeKind = "none";
   private audioId = 0;
   private audioLen = 0;
+  private calibrateSeq = 0;
   private lastAlertKey = "";
   private lastIdentifyKey = "";
   private dismissedIdentifyKey = "";
@@ -295,105 +294,41 @@ export class CydAgentHarness {
     return { surface, waitForAction };
   }
 
+  requestTouchCalibration(): number {
+    this.calibrateSeq += 1;
+    this.addCommentary("Touch calibration requested on CYD.");
+    this.bump();
+    return this.calibrateSeq;
+  }
+
   buildActiveSurface(): CydA2uiSurface {
     const tiles = this.collectTiles();
-    const onlineCount = this.store.getBoards().filter((b) => b.online).length;
-    const badge = `${onlineCount} ONLINE`;
-
-    // 0. Identify Board on this CYD (top priority)
-    const idBoard = this.findIdentifiedCydBoard();
-    if (idBoard && `${this.cydMac}:${idBoard.identifyUntilMs}` !== this.dismissedIdentifyKey) {
-      return compileA2uiSurface({
-        surfaceId: "swarm_identify", layout: "card", title: "IDENTIFY BOARD",
-        badge: this.cydMac.slice(-5), accent: "cyan", mood: "idle",
-        headline: "<< IDENTIFY >>", subtext: `CYD ${this.cydMac}`,
-        body: "Mission Control is locating this CYD Commander.", tiles,
-        buttons: [{ id: "dismiss", label: "Found Me", style: "primary" }],
-      }, this.rev);
-    }
-
-    // 1. Active Pending Question (highest priority)
-    const activeQ = this.questions.getActiveQuestion();
-    if (activeQ) {
-      const buttons: CydButton[] = activeQ.options.slice(0, 4).map((opt, idx) => ({
-        id: `opt:${idx}`, label: opt.slice(0, 14), style: idx === 0 ? "success" : "secondary",
-      }));
-      if (buttons.length < 4) buttons.push({ id: "cancel", label: "Cancel", style: "danger" });
-      return compileA2uiSurface({
-        surfaceId: "swarm_question", layout: "card", title: "SWARM QUESTION",
-        badge: `${Math.max(1, Math.ceil((activeQ.expiresAtMs - this.now()) / 1000))}s`,
-        mood: "needs_input", accent: "amber", headline: `? ${activeQ.prompt}`,
-        subtext: `Target: ${activeQ.target}`, body: "Tap an option below to answer immediately.", tiles, buttons,
-      }, this.rev);
-    }
-
-    // 2. Custom MCP / HUD A2UI Override Surface
-    if (this.customOverride && this.customOverride.expiresAtMs > this.now()) {
-      return { ...this.customOverride.surface, rev: this.rev };
-    }
-
-    // 3. Active Alert (needs_input / error)
-    const alertBoard = this.findAlertBoard();
-    if (alertBoard) {
-      const who = alertBoard.label || `Face #${alertBoard.slot}`;
-      return compileA2uiSurface({
-        surfaceId: "swarm_alert", layout: "card",
-        title: alertBoard.mood === "error" ? "SWARM ERROR" : "INPUT NEEDED",
-        badge: `#${alertBoard.slot}`, mood: alertBoard.mood, accent: moodToAccent(alertBoard.mood),
-        headline: `${who} ${alertBoard.mood === "error" ? "Error" : "Waiting"}`,
-        subtext: alertBoard.subtext || "Tap ACK to clear alert", body: this.summarizeSwarm(), tiles,
-        buttons: [
-          { id: "ack_alert", label: "ACK Alert", style: "success" },
-          { id: "overview", label: "Overview", style: "secondary" },
-          { id: "speak", label: "Brief Me", style: "primary" },
-        ],
-      }, this.rev);
-    }
-
-    // 4. Live Commander View (face or overview)
-    const online = this.store.getBoards().filter((b) => b.online);
-    const hottest = [...online].sort((a, b) => MOOD_PRIORITY[b.mood] - MOOD_PRIORITY[a.mood] || a.slot - b.slot)[0];
-    const muteLabel = this.muted ? "Unmute" : "Mute";
-    const summary = this.commentary[0]?.text || this.summarizeSwarm();
-
-    if (this.view === "overview") {
-      return compileA2uiSurface({
-        surfaceId: "swarm_overview",
-        layout: "overview",
-        title: "32SWARM OVERVIEW",
-        badge,
-        mood: hottest?.mood ?? "idle",
-        headline: `${onlineCount} Faces Active`,
-        subtext: hottest ? `${hottest.label || `Face #${hottest.slot}`}: ${hottest.mood}` : "All quiet",
-        body: summary,
-        tiles,
-        buttons: [
-          { id: "face", label: "Face View", style: "primary" },
-          { id: "all_idle", label: "All Idle", style: "secondary" },
-          { id: "speak", label: "Brief Me", style: "secondary" },
-          { id: "mute", label: muteLabel, style: "ghost" },
-        ],
-      }, this.rev);
-    }
-
-    const mood = hottest?.mood ?? "idle";
-    return compileA2uiSurface({
-      surfaceId: "swarm_face",
-      layout: "face",
-      title: "32SWARM COMMANDER",
-      badge,
-      mood,
-      accent: moodToAccent(mood),
-      headline: hottest ? `${hottest.label || `Face #${hottest.slot}`} ${mood.replace("_", " ")}` : "32Swarm Ready",
-      subtext: hottest?.subtext || "Tap Overview or Brief Me",
-      body: summary,
+    const onlineBoards = this.store.getBoards().filter((b) => b.online);
+    const hasNonIdle =
+      onlineBoards.some((b) => b.mood !== "idle") ||
+      this.store.getVirtualSessions().some((s) => s.mood !== "idle");
+    const rawIdBoard = this.findIdentifiedCydBoard();
+    const identifiedBoard =
+      rawIdBoard && `${this.cydMac}:${rawIdBoard.identifyUntilMs}` !== this.dismissedIdentifyKey
+        ? rawIdBoard
+        : undefined;
+    return buildCommanderSurface({
+      rev: this.rev,
+      nowMs: this.now(),
+      cydMac: this.cydMac,
+      view: this.view,
+      muted: this.muted,
+      voiceEnabled: this.voiceEnabled,
       tiles,
-      buttons: [
-        { id: "overview", label: "Overview", style: "secondary" },
-        { id: "speak", label: "Brief Me", style: "primary" },
-        { id: "mute", label: muteLabel, style: "ghost" },
-      ],
-    }, this.rev);
+      onlineBoards,
+      hasNonIdle,
+      ...(identifiedBoard ? { identifiedBoard } : {}),
+      activeQuestion: this.questions.getActiveQuestion(),
+      customOverride: this.customOverride,
+      ...(this.findAlertBoard() ? { alertBoard: this.findAlertBoard() } : {}),
+      summary: this.summarizeSwarm(),
+      ...(this.commentary[0]?.text ? { latestCommentary: this.commentary[0].text } : {}),
+    });
   }
 
   buildSyncPayload(query: { mac?: string; rssi?: number; view?: string; muted?: boolean }): CydSyncPayload {
@@ -410,6 +345,7 @@ export class CydAgentHarness {
       audioId: this.audioId,
       audioLen: this.audioLen,
       muted: this.muted,
+      calibrateSeq: this.calibrateSeq,
     };
   }
 
@@ -464,14 +400,23 @@ export class CydAgentHarness {
       }
       this.addCommentary("Alert acknowledged from CYD Commander.");
       this.triggerChime("ack");
-    } else if (event.actionId === "overview") { this.view = "overview"; this.bump(); }
-    else if (event.actionId === "face") { this.view = "face"; this.bump(); }
+    } else if (event.actionId === "overview") {
+      if (this.collectTiles().length > 0) { this.view = "overview"; this.bump(); }
+    } else if (event.actionId === "face") { this.view = "face"; this.bump(); }
     else if (event.actionId === "all_idle") {
-      this.dispatch(this.store.clearAllBoards());
-      this.addCommentary("Reset all boards to idle from CYD.");
-      this.triggerChime("done");
-    } else if (event.actionId === "speak") { await this.speak(this.summarizeSwarm(), "chime").catch(() => {}); }
-    else if (event.actionId === "mute") { this.muted = !this.muted; this.bump(); }
+      const hasNonIdle =
+        this.store.getBoards().some((b) => b.online && b.mood !== "idle") ||
+        this.store.getVirtualSessions().some((s) => s.mood !== "idle");
+      if (hasNonIdle) {
+        this.dispatch(this.store.clearAllBoards());
+        this.addCommentary("Reset all boards to idle from CYD.");
+        this.triggerChime("done");
+      }
+    } else if (event.actionId === "speak") {
+      if (!this.muted && this.voiceEnabled) {
+        await this.speak(this.summarizeSwarm(), "chime").catch(() => {});
+      }
+    } else if (event.actionId === "mute") { this.muted = !this.muted; this.bump(); }
 
     return { ok: true, action: event, sync: this.buildSyncPayload({ mac: normMac === "HUD" ? undefined : normMac }) };
   }
@@ -481,7 +426,7 @@ export class CydAgentHarness {
       online: this.isCydOnline(), mac: this.cydMac, rssi: this.cydRssi, lastSeenMs: this.cydLastSeenMs,
       view: this.view, muted: this.muted, voiceEnabled: this.voiceEnabled, chimesEnabled: this.chimesEnabled,
       chimeId: this.chimeId, chime: this.chime, audioId: this.audioId, audioLen: this.audioLen,
-      activeSurface: this.buildActiveSurface(), commentary: [...this.commentary],
+      calibrateSeq: this.calibrateSeq, activeSurface: this.buildActiveSurface(), commentary: [...this.commentary],
       lastAction: this.lastAction ? { ...this.lastAction } : null,
     };
   }

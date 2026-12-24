@@ -308,6 +308,27 @@ void test_format_cyd_wifi_diag_all_states_and_diff() {
     TEST_ASSERT_TRUE(hasCydVisibleChange(a, b));
 }
 
+void test_parse_button_disabled_and_calibrate_seq() {
+    const char* json =
+        "{\"ok\":true,\"rev\":30,\"calibrateSeq\":3,"
+        "\"buttons\":["
+        "{\"id\":\"overview\",\"label\":\"Overview\",\"style\":\"secondary\",\"disabled\":true},"
+        "{\"id\":\"speak\",\"label\":\"Brief Me\",\"style\":\"primary\"}"
+        "]}";
+
+    A2uiSurfaceState st;
+    TEST_ASSERT_TRUE(parseA2uiSyncJson(json, st));
+    TEST_ASSERT_EQUAL_UINT32(3u, st.calibrateSeq);
+    TEST_ASSERT_EQUAL_UINT8(2u, st.buttonCount);
+    TEST_ASSERT_TRUE(st.buttons[0].disabled);
+    TEST_ASSERT_FALSE(st.buttons[1].disabled);
+
+    // Defaults when omitted
+    A2uiSurfaceState defSt;
+    TEST_ASSERT_TRUE(parseA2uiSyncJson("{\"ok\":true,\"rev\":31}", defSt));
+    TEST_ASSERT_EQUAL_UINT32(0u, defSt.calibrateSeq);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_parse_full_a2ui_face_sync_json);
@@ -318,5 +339,6 @@ int main() {
     RUN_TEST(test_cyd_redraw_kind_and_identify_surface);
     RUN_TEST(test_cyd_persisted_snapshot_detects_expiry_countdown_and_mute);
     RUN_TEST(test_format_cyd_wifi_diag_all_states_and_diff);
+    RUN_TEST(test_parse_button_disabled_and_calibrate_seq);
     return UNITY_END();
 }

@@ -81,10 +81,10 @@ public:
         }
         {
             auto cfg = touch_.config();
-            cfg.x_min = 240;
-            cfg.x_max = 3800;
-            cfg.y_min = 3700;
-            cfg.y_max = 200;
+            cfg.x_min = 3800;
+            cfg.x_max = 240;
+            cfg.y_min = 240;
+            cfg.y_max = 3800;
             cfg.pin_int = PIN_TOUCH_IRQ;
             cfg.bus_shared = false;
             cfg.offset_rotation = 0;

@@ -172,6 +172,8 @@ bool parseButtonObj(const char*& p, A2uiButton& btn) {
             char s[16] = "";
             if (parseStr(p, s, sizeof(s))) btn.style = parseBtnStyle(s);
             else ok = skipVal(p);
+        } else if (std::strcmp(k, "disabled") == 0) {
+            if (!parseBool(p, btn.disabled)) ok = skipVal(p);
         } else {
             ok = skipVal(p);
         }
@@ -303,6 +305,8 @@ bool parseA2uiSyncJson(const char* body, A2uiSurfaceState& out) {
             if (!parseUint32(p, out.audioId)) ok = skipVal(p);
         } else if (std::strcmp(k, "audioLen") == 0) {
             if (!parseUint32(p, out.audioLen)) ok = skipVal(p);
+        } else if (std::strcmp(k, "calibrateSeq") == 0) {
+            if (!parseUint32(p, out.calibrateSeq)) ok = skipVal(p);
         } else if (std::strcmp(k, "muted") == 0) {
             if (!parseBool(p, out.muted)) ok = skipVal(p);
         } else {
