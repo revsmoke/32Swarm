@@ -1,24 +1,18 @@
 import {
-  compileA2uiSurface,
-  isA2uiTheme,
-  type A2uiSurfaceInput,
-  type A2uiTheme,
-  type CydA2uiSurface,
-  type CydTile,
+  compileA2uiSurface, isA2uiTheme,
+  type A2uiSurfaceInput, type A2uiTheme, type CydA2uiSurface, type CydTile,
 } from "./a2uiCatalog.js";
 import { buildA2uiPreset, type A2uiPresetId } from "./a2uiLibrary.js";
+import {
+  CydDiagnosticsTracker, formatCydRebootLog, isCrashResetReason,
+  type CydDiagnosticsSample, type CydDiagnosticsState,
+} from "./cydDiagnostics.js";
 import { CustomSurfaceStack } from "./cydInboxStack.js";
 import { buildCommanderSurface, type CydView } from "./cydSurfaceBuilder.js";
 import type { CydTtsAudioEngine } from "./cydTtsAudio.js";
 import {
-  buildSwarmSummary,
-  clampSpeakerGain,
-  collectSwarmTiles,
-  executeDetailAction,
-  mutateCustomSurfaceWidget,
-  parseThemeSelection,
-  parseTogglePayload,
-  type InspectedTarget,
+  buildSwarmSummary, clampSpeakerGain, collectSwarmTiles, executeDetailAction,
+  mutateCustomSurfaceWidget, parseThemeSelection, parseTogglePayload, type InspectedTarget,
 } from "./cydWidgetActions.js";
 import { normalizeMac, sanitizeAscii, type BoardRecord, type DaemonCommand } from "./protocol.js";
 import type { QuestionManager } from "./questionManager.js";
@@ -45,6 +39,7 @@ export interface CydCommanderStatus {
   theme: A2uiTheme; muted: boolean; voiceEnabled: boolean; chimesEnabled: boolean;
   chimeId: number; chime: CydChimeKind; audioId: number; audioLen: number;
   speakerGain: number; calibrateSeq: number; stackCount: number; stackIndex: number;
+  diagnostics: CydDiagnosticsState;
   activeSurface: CydA2uiSurface;
   commentary: Array<{ text: string; timestampMs: number }>;
   lastAction: CydActionEvent | null;
@@ -54,7 +49,7 @@ export interface CydHarnessDeps {
   store: SwarmStore; questions: QuestionManager; roster: SwarmRosterService;
   tts: CydTtsAudioEngine; dispatch: (cmd: DaemonCommand) => void;
   isDemoRunning?: () => boolean; setDemoRunning?: (running: boolean) => void;
-  now?: () => number;
+  logger?: (line: string) => void; now?: () => number;
 }
 
 const MAX_COMMENTARY = 12;
@@ -69,7 +64,9 @@ export class CydAgentHarness {
   private readonly dispatch: (cmd: DaemonCommand) => void;
   private readonly isDemoRunning: () => boolean;
   private readonly setDemoRunning: (running: boolean) => void;
+  private readonly logger: ((line: string) => void) | undefined;
   private readonly now: () => number;
+  private readonly diagnostics = new CydDiagnosticsTracker();
   private readonly listeners = new Set<() => void>();
   private readonly unsubs: Array<() => void> = [];
 
@@ -108,6 +105,7 @@ export class CydAgentHarness {
     this.dispatch = deps.dispatch;
     this.isDemoRunning = deps.isDemoRunning ?? (() => false);
     this.setDemoRunning = deps.setDemoRunning ?? (() => {});
+    this.logger = deps.logger;
     this.now = deps.now ?? (() => Date.now());
     this.lastSurfaceKey = this.surfaceFingerprint(this.buildActiveSurface());
 
@@ -116,26 +114,14 @@ export class CydAgentHarness {
     this.unsubs.push(this.roster.subscribe(() => this.syncSurfaceRevision()));
   }
 
-  subscribe(listener: () => void): () => void {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  }
-  private surfaceFingerprint(s: CydA2uiSurface): string {
-    return JSON.stringify({ ...s, rev: 0 });
-  }
+  subscribe(listener: () => void): () => void { this.listeners.add(listener); return () => this.listeners.delete(listener); }
+  private surfaceFingerprint(s: CydA2uiSurface): string { return JSON.stringify({ ...s, rev: 0 }); }
   private syncSurfaceRevision(): void {
     const key = this.surfaceFingerprint(this.buildActiveSurface());
-    if (key !== this.lastSurfaceKey) {
-      this.lastSurfaceKey = key;
-      this.rev += 1;
-    }
+    if (key !== this.lastSurfaceKey) { this.lastSurfaceKey = key; this.rev += 1; }
   }
   private emit(): void { for (const cb of this.listeners) cb(); }
-  private bump(): void {
-    this.rev += 1;
-    this.lastSurfaceKey = this.surfaceFingerprint(this.buildActiveSurface());
-    this.emit();
-  }
+  private bump(): void { this.rev += 1; this.lastSurfaceKey = this.surfaceFingerprint(this.buildActiveSurface()); this.emit(); }
   private isCydOnline(): boolean { return this.cydLastSeenMs > 0 && this.now() - this.cydLastSeenMs <= CYD_OFFLINE_MS; }
 
   private addCommentary(text: string): void {
@@ -218,36 +204,21 @@ export class CydAgentHarness {
     const boards = this.store.getBoards().filter((b) => b.online);
     return boards.find((b) => b.mood === "error") ?? boards.find((b) => b.mood === "needs_input");
   }
-
-  private collectTiles(): CydTile[] {
-    return collectSwarmTiles(this.store);
-  }
-
-  summarizeSwarm(): string {
-    return buildSwarmSummary(this.store, this.questions);
-  }
-
+  private collectTiles(): CydTile[] { return collectSwarmTiles(this.store); }
+  summarizeSwarm(): string { return buildSwarmSummary(this.store, this.questions); }
   triggerChime(kind: CydChimeKind): void {
     if (!this.chimesEnabled || this.muted || kind === "none") return;
-    this.chimeId += 1;
-    this.chime = kind;
-    this.bump();
+    this.chimeId += 1; this.chime = kind; this.bump();
   }
-
   async speak(text?: string, chime?: CydChimeKind): Promise<{ audioId: number; audioLen: number; text: string }> {
     const spoken = (text ?? "").trim() || this.summarizeSwarm();
     this.addCommentary(`Spoke: ${spoken}`);
     if (chime && chime !== "none") this.triggerChime(chime);
     const clip = await this.tts.synthesize(spoken);
-    this.audioId = clip.id;
-    this.audioLen = clip.pcm.length;
-    this.bump();
+    this.audioId = clip.id; this.audioLen = clip.pcm.length; this.bump();
     return { audioId: clip.id, audioLen: clip.pcm.length, text: clip.text };
   }
-
-  getAudioClip(id: number): Buffer | undefined {
-    return this.tts.getClip(id)?.pcm;
-  }
+  getAudioClip(id: number): Buffer | undefined { return this.tts.getClip(id)?.pcm; }
 
   updateSettings(patch: {
     voiceEnabled?: boolean; chimesEnabled?: boolean; muted?: boolean;
@@ -335,11 +306,22 @@ export class CydAgentHarness {
     });
   }
 
-  buildSyncPayload(query: { mac?: string; rssi?: number; view?: string; muted?: boolean }): CydSyncPayload {
+  buildSyncPayload(query: { mac?: string; rssi?: number; view?: string; muted?: boolean } & CydDiagnosticsSample): CydSyncPayload {
     const norm = normalizeMac(query.mac);
     if (norm) this.cydMac = norm;
     if (typeof query.rssi === "number" && Number.isFinite(query.rssi)) this.cydRssi = Math.round(query.rssi);
-    this.cydLastSeenMs = this.now();
+    const nowMs = this.now();
+    this.cydLastSeenMs = nowMs;
+    const reboot = this.diagnostics.update(query, nowMs);
+    if (reboot) {
+      this.logger?.(formatCydRebootLog(reboot));
+      this.store.recordActivityEvent({
+        kind: "agent", mac: this.cydMac || "CYD", slot: 0, label: "CYD",
+        mood: isCrashResetReason(reboot.resetReason) ? "error" : "needs_input",
+        subtext: `Reboot: ${reboot.resetReason} (${reboot.prevUptimeSec}s)`,
+      });
+      this.addCommentary(`CYD rebooted (${reboot.resetReason}) after ${reboot.prevUptimeSec}s.`);
+    }
     const surface = this.buildActiveSurface();
     return {
       ok: true, ...surface, theme: surface.theme ?? this.theme,
@@ -475,7 +457,7 @@ export class CydAgentHarness {
       chimesEnabled: this.chimesEnabled, chimeId: this.chimeId, chime: this.chime,
       audioId: this.audioId, audioLen: this.audioLen, speakerGain: this.speakerGain,
       calibrateSeq: this.calibrateSeq, stackCount: this.inbox.count(), stackIndex: this.inbox.index(),
-      activeSurface, commentary: [...this.commentary],
+      diagnostics: this.diagnostics.snapshot(), activeSurface, commentary: [...this.commentary],
       lastAction: this.lastAction ? { ...this.lastAction } : null,
     };
   }

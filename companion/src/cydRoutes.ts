@@ -25,6 +25,12 @@ function parseBoolParam(raw: string | null): boolean | undefined {
   return undefined;
 }
 
+function parseIntParam(raw: string | null): number | undefined {
+  if (raw === null) return undefined;
+  const n = Number.parseInt(raw, 10);
+  return Number.isFinite(n) ? n : undefined;
+}
+
 export async function handleCydRoute(
   method: string,
   pathname: string,
@@ -40,14 +46,25 @@ export async function handleCydRoute(
       sendJson(req, res, 401, { error: "Unauthorized" });
       return true;
     }
-    const parsedUrl = new URL(req.url ?? "/api/cyd/sync", "http://127.0.0.1");
-    const rssiRaw = parsedUrl.searchParams.get("rssi");
-    const rssi = rssiRaw !== null ? Number.parseInt(rssiRaw, 10) : undefined;
+    const sp = new URL(req.url ?? "/api/cyd/sync", "http://127.0.0.1").searchParams;
+    const rssi = parseIntParam(sp.get("rssi"));
+    const boot = parseIntParam(sp.get("boot"));
+    const up = parseIntParam(sp.get("up"));
+    const heap = parseIntParam(sp.get("heap"));
+    const minHeap = parseIntParam(sp.get("minHeap"));
+    const stack = parseIntParam(sp.get("stack"));
+    const rst = sp.get("rst") ?? undefined;
     const payload = ctx.cyd.buildSyncPayload({
-      mac: parsedUrl.searchParams.get("mac") ?? undefined,
-      ...(rssi !== undefined && Number.isFinite(rssi) ? { rssi } : {}),
-      view: parsedUrl.searchParams.get("view") ?? undefined,
-      muted: parseBoolParam(parsedUrl.searchParams.get("muted")),
+      mac: sp.get("mac") ?? undefined,
+      ...(rssi !== undefined ? { rssi } : {}),
+      view: sp.get("view") ?? undefined,
+      muted: parseBoolParam(sp.get("muted")),
+      ...(boot !== undefined ? { boot } : {}),
+      ...(rst !== undefined ? { rst } : {}),
+      ...(up !== undefined ? { up } : {}),
+      ...(heap !== undefined ? { heap } : {}),
+      ...(minHeap !== undefined ? { minHeap } : {}),
+      ...(stack !== undefined ? { stack } : {}),
     });
     sendJson(req, res, 200, payload);
     return true;

@@ -199,4 +199,66 @@ describe("Phase 31: A2UI v0.9 Widget Library, Telemetry, 4 Themes, Multi-Card St
     expect(JSON.parse(text)).toMatchObject({ layouts: expect.arrayContaining(["telemetry"]), themes: ["console", "amber", "phosphor", "daylight"] });
     await client.close();
   });
+
+  it("tracks CYD health diagnostics on /api/cyd/sync, detects reboots, logs them, and records a CYD activity event", async () => {
+    const dir = makeTempDir();
+    const logs: string[] = [];
+    server = createCompanionServer({
+      transport: new MockSwarmTransport({ heartbeatMs: 60000 }),
+      host: "127.0.0.1",
+      port: 0,
+      authToken: "p32-secret",
+      configPath: join(dir, "network.json"),
+      mcpClientsPath: join(dir, "mcp-clients.json"),
+      rosterPath: join(dir, "roster.json"),
+      cydTts: new CydTtsAudioEngine({ synthesizeFn: async () => Buffer.alloc(16, 0x80) }),
+      logger: (line) => logs.push(line),
+    });
+    const { url } = await server.start();
+    const auth = { Authorization: "Bearer p32-secret" };
+    const mac = "AA:BB:CC:DD:EE:32";
+
+    // First sync populates diagnostics cleanly with rebootsObserved: 0
+    const s1 = await fetch(
+      `${url}/api/cyd/sync?mac=${encodeURIComponent(mac)}&rst=POWERON&boot=1&up=12&heap=190000&minHeap=175000&stack=11000`,
+      { headers: auth },
+    );
+    expect(s1.status).toBe(200);
+    const st1 = (await (await fetch(`${url}/api/cyd/status`)).json()) as {
+      diagnostics?: {
+        bootCount: number; resetReason: string; uptimeSec: number;
+        freeHeap: number; minFreeHeap: number; stackFree: number;
+        rebootsObserved: number; rebootHistory: Array<Record<string, unknown>>;
+      };
+    };
+    expect(st1.diagnostics).toMatchObject({
+      bootCount: 1, resetReason: "POWERON", uptimeSec: 12,
+      freeHeap: 190000, minFreeHeap: 175000, stackFree: 11000,
+      rebootsObserved: 0, rebootHistory: [],
+    });
+
+    // Second sync with boot=2 & rst=BROWNOUT triggers reboot detector!
+    const s2 = await fetch(
+      `${url}/api/cyd/sync?mac=${encodeURIComponent(mac)}&rst=BROWNOUT&boot=2&up=3&heap=188000&minHeap=170000&stack=10800`,
+      { headers: auth },
+    );
+    expect(s2.status).toBe(200);
+    const st2 = (await (await fetch(`${url}/api/cyd/status`)).json()) as {
+      diagnostics?: {
+        bootCount: number; resetReason: string; rebootsObserved: number;
+        rebootHistory: Array<{ bootCount: number; resetReason: string; prevUptimeSec: number; freeHeap: number; minFreeHeap: number; stackFree: number }>;
+      };
+    };
+    expect(st2.diagnostics?.rebootsObserved).toBe(1);
+    expect(st2.diagnostics?.rebootHistory[0]).toMatchObject({
+      bootCount: 2, resetReason: "BROWNOUT", prevUptimeSec: 12,
+      freeHeap: 188000, minFreeHeap: 170000, stackFree: 10800,
+    });
+    expect(logs.some((l) => l.includes("[32swarm] [cyd] REBOOT DETECTED #2 reason=BROWNOUT prevUp=12s"))).toBe(true);
+    expect(
+      server.store.getEvents().some(
+        (ev) => ev.kind === "agent" && ev.label === "CYD" && ev.mood === "error" && ev.subtext === "Reboot: BROWNOUT (12s)",
+      ),
+    ).toBe(true);
+  });
 });

@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+  echo "Usage: $0 [serial-port] [baud=115200]"
+  echo "Streams CYD USB serial logs with ISO timestamps to stdout and ~/Library/Logs/32swarm-cyd-serial.log"
+  exit 0
+fi
+
+PORT="${1:-}"
+BAUD="${2:-115200}"
+LOG_DIR="${HOME}/Library/Logs"
+LOG_FILE="${LOG_DIR}/32swarm-cyd-serial.log"
+
+if [[ -z "$PORT" ]]; then
+  for c in /dev/cu.usbserial-* /dev/cu.SLAB_USBtoUART* /dev/cu.wchusbserial*; do
+    [[ -e "$c" ]] && PORT="$c" && break
+  done
+fi
+if [[ -z "$PORT" || ! -e "$PORT" ]]; then
+  echo "Error: no CYD USB serial port found (/dev/cu.usbserial-*). Pass port explicitly." >&2
+  exit 1
+fi
+
+mkdir -p "$LOG_DIR"
+echo "Monitoring ${PORT} @ ${BAUD} baud -> ${LOG_FILE} (Ctrl+C to stop)" >&2
+
+exec python3 - "$PORT" "$BAUD" "$LOG_FILE" <<'PY'
+import datetime, os, select, sys, termios, tty
+
+port, baud_num, log_path = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+baud = getattr(termios, f"B{baud_num}", termios.B115200)
+fd = os.open(port, os.O_RDONLY | os.O_NOCTTY | os.O_NONBLOCK)
+tty.setraw(fd)
+attrs = termios.tcgetattr(fd)
+attrs[2] |= termios.CLOCAL | termios.CREAD
+attrs[4] = attrs[5] = baud
+termios.tcsetattr(fd, termios.TCSANOW, attrs)
+
+buf = bytearray()
+with open(log_path, "a", encoding="utf-8", buffering=1) as logf:
+    try:
+        while True:
+            if not select.select([fd], [], [], 0.5)[0]: continue
+            chunk = os.read(fd, 1024)
+            if not chunk: break
+            buf.extend(chunk)
+            while b"\n" in buf:
+                raw, _, rest = buf.partition(b"\n")
+                buf = bytearray(rest)
+                ts = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+                line = f"{ts} {raw.rstrip(b'\r').decode('utf-8', errors='replace')}\n"
+                sys.stdout.write(line); sys.stdout.flush()
+                logf.write(line); logf.flush()
+    except (KeyboardInterrupt, OSError):
+        pass
+    finally:
+        os.close(fd)
+PY

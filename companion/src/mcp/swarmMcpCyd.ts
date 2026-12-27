@@ -204,6 +204,7 @@ export function registerSwarmCydTools(server: McpServer, deps: SwarmMcpDeps): vo
         calibrateSeq: z.number(),
         stackCount: z.number(),
         stackIndex: z.number(),
+        diagnostics: AnyObj,
         activeSurface: AnyObj,
         commentary: z.array(AnyObj),
         lastAction: AnyObj.nullable(),

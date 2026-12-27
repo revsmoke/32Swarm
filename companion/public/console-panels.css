@@ -284,6 +284,14 @@
 .cyd-commentary { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .cyd-speak-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .cyd-speak-form .cyd-speak-input { width: auto; flex: 1 1 200px; min-width: 160px; }
+.cyd-health-meta {
+  font-size: 12px; line-height: 1.45; padding: 7px 10px; border-radius: 7px;
+  background: rgba(10, 14, 22, 0.72); border: 1px solid rgba(148, 163, 184, 0.22); color: #cbd5e1;
+}
+.cyd-health-meta[hidden] { display: none; }
+.cyd-health-meta.warn {
+  border-color: rgba(251, 113, 133, 0.55); background: rgba(76, 13, 28, 0.36); color: #fecaca;
+}
 .cyd-wifi-hint {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
   padding: 10px 12px; border-radius: 8px;

@@ -1,7 +1,10 @@
 #include <Arduino.h>
+#include <Preferences.h>
 #include <cstdio>
 #include <cstring>
 #include <esp_system.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 
 #include "A2uiMicro.h"
 #include "A2uiWidgets.h"
@@ -22,6 +25,7 @@ constexpr size_t SERIAL_LINE_MAX = 384;
 constexpr uint32_t TOUCH_DEBOUNCE_MS = 250;
 constexpr uint32_t FLASH_DURATION_MS = 160;
 constexpr uint32_t WIFI_RETRY_BACKOFF_MS = 15000;
+constexpr uint32_t HEALTH_LOG_INTERVAL_MS = 30000;
 constexpr uint8_t WIFI_MAX_FAILURES = 3;
 constexpr uint8_t BACKLIGHT_NORMAL = 200;
 constexpr uint8_t BACKLIGHT_AUDIO = 145;
@@ -35,6 +39,7 @@ core::ButtonDetector gBootBtn;
 
 uint8_t gSelfMac[6] = {0};
 core::A2uiSurfaceState gSurface;
+core::A2uiSurfaceState gScratchSurface;
 char gSerialBuf[SERIAL_LINE_MAX];
 size_t gSerialLen = 0;
 
@@ -42,6 +47,9 @@ bool gUsingWifi = false;
 bool gMuted = false;
 char gView[12] = "face";
 core::A2uiTheme gCurrentTheme = core::A2uiTheme::Console;
+uint32_t gBootCount = 0;
+const char* gResetReason = "UNKNOWN";
+uint32_t gLastHealthLogMs = 0;
 uint8_t gWifiFailures = 0;
 uint32_t gEspNowFallbackUntilMs = 0;
 uint32_t gWifiStartAfterMs = 0;
@@ -144,16 +152,29 @@ void buildLocalOnboarding(uint32_t rev) {
     gSurface.theme = gCurrentTheme;
 }
 
+CydHealthInfo buildHealthInfo(uint32_t nowMs) {
+    CydHealthInfo h;
+    h.bootCount = gBootCount;
+    h.resetReason = gResetReason;
+    h.uptimeSec = nowMs / 1000u;
+    h.freeHeap = ESP.getFreeHeap();
+    h.minFreeHeap = ESP.getMinFreeHeap();
+    h.stackFree = static_cast<uint32_t>(uxTaskGetStackHighWaterMark(nullptr)) *
+                  static_cast<uint32_t>(sizeof(StackType_t));
+    return h;
+}
+
 void postAndSync(const char* actionId, const char* payload, uint32_t nowMs) {
     if (!gUsingWifi || !gWifi.isConnected()) return;
     gWifi.postAction(gSelfMac, gSurface.surfaceId, actionId, payload ? payload : "");
-    core::A2uiSurfaceState next;
-    if (gWifi.pollSync(gSelfMac, gView, gMuted, nowMs, next, true) == CydWifiSync::PollStatus::Ok) {
-        applyWifiSyncSurface(next);
+    const CydHealthInfo h = buildHealthInfo(nowMs);
+    if (gWifi.pollSync(gSelfMac, gView, gMuted, nowMs, h, gScratchSurface, true) ==
+        CydWifiSync::PollStatus::Ok) {
+        applyWifiSyncSurface(gScratchSurface);
         if (!core::isIdentifySurface(gSurface)) {
             gRenderer.render(gTft, gSurface, currentLinkBadge(), -1, millis());
         }
-        processWifiSyncEffects(next);
+        processWifiSyncEffects(gSurface);
     }
 }
 
@@ -337,33 +358,31 @@ void setup() {
     delay(100);
 
     const esp_reset_reason_t rst = esp_reset_reason();
-    cyd::initGpio();
-    gAudio.begin();
+    gResetReason = resetReasonName(rst);
+    if (Preferences diagPrefs; diagPrefs.begin("swarm_diag", false)) {
+        gBootCount = diagPrefs.getUInt("boots", 0u) + 1u;
+        diagPrefs.putUInt("boots", gBootCount);
+        diagPrefs.end();
+    }
+    cyd::initGpio(); gAudio.begin();
     gCurrentTheme = cydtheme::loadSavedTheme();
-    gRenderer.begin(gTft);
-    cydcal::loadTouchCalibration(gTft);
+    gRenderer.begin(gTft); cydcal::loadTouchCalibration(gTft);
     gWifi.begin();
-
     const bool espOk = gEspNow.begin(cyd::SWARM_WIFI_CHANNEL, gSelfMac);
     gUsingWifi = gWifi.isConfigured();
 
     char macStr[18];
     core::macToString(gSelfMac, macStr, sizeof(macStr));
-    Serial.printf("# CYD Commander v1 boot MAC=%s WIFI=%s ESPNOW=%s RST=%s\n",
+    const CydHealthInfo bh = buildHealthInfo(millis());
+    Serial.printf("# CYD Commander v1 boot MAC=%s WIFI=%s ESPNOW=%s RST=%s BOOT=%lu HEAP=%u STACK=%u\n",
                   macStr, gWifi.isConfigured() ? "CFG" : "OFF", espOk ? "OK" : "FAIL",
-                  resetReasonName(rst));
+                  gResetReason, static_cast<unsigned long>(gBootCount),
+                  static_cast<unsigned>(bh.freeHeap), static_cast<unsigned>(bh.stackFree));
 
-    const uint32_t nowMs = millis();
     buildLocalOnboarding(++gLocalRev);
-    gRenderer.render(gTft, gSurface, currentLinkBadge(), -1, nowMs, true);
-
-    if (rst != ESP_RST_BROWNOUT) {
-        gAudio.playBoot();
-    }
-    delay(120);
-    gTft.setBrightness(145);
-    delay(30);
-    gTft.setBrightness(BACKLIGHT_NORMAL);
+    gRenderer.render(gTft, gSurface, currentLinkBadge(), -1, millis(), true);
+    if (rst != ESP_RST_BROWNOUT) gAudio.playBoot();
+    delay(120); gTft.setBrightness(145); delay(30); gTft.setBrightness(BACKLIGHT_NORMAL);
     gWifiStartAfterMs = millis() + 250u;
 }
 
@@ -381,17 +400,28 @@ void loop() {
         gWifiFailures = 0;
     }
 
+    if ((nowMs - gLastHealthLogMs) >= HEALTH_LOG_INTERVAL_MS) {
+        gLastHealthLogMs = nowMs;
+        const CydHealthInfo h = buildHealthInfo(nowMs);
+        Serial.printf("# CYD health up=%lus boot=%lu rst=%s heap=%lu minHeap=%lu stack=%lu rssi=%d wifi=%s\n",
+                      static_cast<unsigned long>(h.uptimeSec), static_cast<unsigned long>(h.bootCount),
+                      h.resetReason, static_cast<unsigned long>(h.freeHeap),
+                      static_cast<unsigned long>(h.minFreeHeap), static_cast<unsigned long>(h.stackFree),
+                      gWifi.rssi(), gWifi.isConnected() ? "UP" : "DOWN");
+    }
+
     if (gUsingWifi) {
         if (static_cast<int32_t>(nowMs - gWifiStartAfterMs) >= 0) {
-            core::A2uiSurfaceState next;
-            const auto st = gWifi.pollSync(gSelfMac, gView, gMuted, nowMs, next);
+            if (!gWifi.isStaActive()) gEspNow.deinit();
+            const CydHealthInfo h = buildHealthInfo(nowMs);
+            const auto st = gWifi.pollSync(gSelfMac, gView, gMuted, nowMs, h, gScratchSurface);
             if (st == CydWifiSync::PollStatus::Ok) {
                 gWifiFailures = 0;
-                applyWifiSyncSurface(next);
+                applyWifiSyncSurface(gScratchSurface);
                 if (!core::isIdentifySurface(gSurface)) {
                     gRenderer.render(gTft, gSurface, currentLinkBadge(), gFlashBtnIdx, nowMs);
                 }
-                processWifiSyncEffects(next);
+                processWifiSyncEffects(gSurface);
             } else if (st == CydWifiSync::PollStatus::Failed) {
                 if (++gWifiFailures >= WIFI_MAX_FAILURES) {
                     gWifiFailures = 0;
@@ -410,10 +440,9 @@ void loop() {
         char diag[64];
         gWifi.formatDiag(diag, sizeof(diag));
         const char* chime = nullptr;
-        core::A2uiSurfaceState espSurf;
-        if (gEspNow.pollPackets(nowMs, gMuted, diag, espSurf, chime)) {
-            espSurf.theme = gCurrentTheme;
-            gSurface = espSurf;
+        if (gEspNow.pollPackets(nowMs, gMuted, diag, gScratchSurface, chime)) {
+            gScratchSurface.theme = gCurrentTheme;
+            gSurface = gScratchSurface;
             if (!gEspNow.isIdentifyActive(nowMs)) {
                 gRenderer.render(gTft, gSurface, currentLinkBadge(), gFlashBtnIdx, nowMs, false);
             }

@@ -168,6 +168,7 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
     store, questions, roster, tts: cydTts, dispatch: dispatchCommand,
     isDemoRunning: () => demo.isRunning(),
     setDemoRunning: (run) => { if (run) demo.start(); else demo.stop(); },
+    ...(logger ? { logger } : {}),
   });
 
   const unsubTransport = transport.onMessage((msg) => {

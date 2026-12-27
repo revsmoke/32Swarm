@@ -5,6 +5,15 @@
 #include "A2uiMicro.h"
 #include "CydAudio.h"
 
+struct CydHealthInfo {
+    uint32_t bootCount = 0;
+    const char* resetReason = "UNKNOWN";
+    uint32_t uptimeSec = 0;
+    uint32_t freeHeap = 0;
+    uint32_t minFreeHeap = 0;
+    uint32_t stackFree = 0;
+};
+
 class CydWifiSync {
 public:
     enum class PollStatus : uint8_t {
@@ -29,6 +38,7 @@ public:
                         const char* viewStr,
                         bool muted,
                         uint32_t nowMs,
+                        const CydHealthInfo& health,
                         core::A2uiSurfaceState& out,
                         bool forceImmediate = false);
 

@@ -5,6 +5,18 @@
 
 import { drawCydCanvas, hitTestCydCanvas } from "./cyd-canvas-renderer.js";
 
+const CRASH_RESET_REASONS = new Set(["BROWNOUT", "PANIC", "TASK_WDT", "INT_WDT", "WDT"]);
+
+function formatUptime(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rem = s % 60;
+  if (h > 0) return `${h}h${String(m).padStart(2, "0")}m`;
+  if (m > 0) return `${m}m${String(rem).padStart(2, "0")}s`;
+  return `${rem}s`;
+}
+
 function scrollIntoViewAsync(element, options, scroller = window) {
   const result = element.scrollIntoView(options);
   if (result instanceof Promise) return result;
@@ -43,6 +55,7 @@ export function initCydPanel() {
   const clearBtn = document.getElementById("cyd-clear-a2ui-btn");
   const presetRow = document.getElementById("cyd-preset-row");
   const themeRow = document.getElementById("cyd-theme-row");
+  const healthMeta = document.getElementById("cyd-health-meta");
   const wifiHintEl = document.getElementById("cyd-wifi-hint");
   const jumpWifiEl = document.getElementById("cyd-jump-wifi");
   const feedbackEl = document.getElementById("cyd-feedback");
@@ -112,6 +125,25 @@ export function initCydPanel() {
     }
     if (wifiHintEl) {
       wifiHintEl.hidden = Boolean(cydStatus.online);
+    }
+    if (healthMeta) {
+      const d = cydStatus.diagnostics;
+      const hasHealth = Boolean(d && (d.bootCount > 0 || d.freeHeap > 0));
+      healthMeta.hidden = !hasHealth;
+      if (hasHealth) {
+        const rst = (d.resetReason || "").trim();
+        const bootPart = `Boot #${d.bootCount}${rst ? ` (${rst})` : ""}`;
+        const heapKb = Math.round((d.freeHeap || 0) / 1024);
+        const minKb = Math.round((d.minFreeHeap || 0) / 1024);
+        const stackKb = ((d.stackFree || 0) / 1024).toFixed(1);
+        const reboots = Number(d.rebootsObserved) || 0;
+        healthMeta.textContent =
+          `Up ${formatUptime(d.uptimeSec)} · ${bootPart} · Heap ${heapKb}KB (min ${minKb}KB) · Stack ${stackKb}KB · Reboots: ${reboots}`;
+        healthMeta.classList.toggle("warn", reboots > 0 || CRASH_RESET_REASONS.has(rst.toUpperCase()));
+      } else {
+        healthMeta.textContent = "";
+        healthMeta.classList.remove("warn");
+      }
     }
 
     const surf = cydStatus.activeSurface;

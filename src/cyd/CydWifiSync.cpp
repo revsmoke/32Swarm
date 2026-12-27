@@ -42,12 +42,38 @@ void attachAuthHeader(HTTPClient& http, const char* token) {
     }
 }
 
-bool beginHttp(HTTPClient& http, WiFiClient& plain, WiFiClientSecure& tls, const char* url) {
+template <typename Fn>
+__attribute__((noinline))
+int runTlsHttp(const char* url, uint16_t timeoutMs, const char* token, Fn&& fn) {
+    HTTPClient http;
+    WiFiClientSecure tls;
+    tls.setInsecure();
+    if (!http.begin(tls, url)) return -1;
+    http.setTimeout(timeoutMs);
+    attachAuthHeader(http, token);
+    const int code = fn(http);
+    http.end();
+    return code;
+}
+
+template <typename Fn>
+int runPlainHttp(const char* url, uint16_t timeoutMs, const char* token, Fn&& fn) {
+    HTTPClient http;
+    WiFiClient plain;
+    if (!http.begin(plain, url)) return -1;
+    http.setTimeout(timeoutMs);
+    attachAuthHeader(http, token);
+    const int code = fn(http);
+    http.end();
+    return code;
+}
+
+template <typename Fn>
+int runHttp(const char* url, uint16_t timeoutMs, const char* token, Fn&& fn) {
     if (std::strncmp(url, "https://", 8) == 0) {
-        tls.setInsecure();
-        return http.begin(tls, url);
+        return runTlsHttp(url, timeoutMs, token, fn);
     }
-    return http.begin(plain, url);
+    return runPlainHttp(url, timeoutMs, token, fn);
 }
 
 } // namespace
@@ -112,6 +138,7 @@ CydWifiSync::PollStatus CydWifiSync::pollSync(const uint8_t selfMac[6],
                                               const char* viewStr,
                                               bool muted,
                                               uint32_t nowMs,
+                                              const CydHealthInfo& health,
                                               core::A2uiSurfaceState& out,
                                               bool forceImmediate) {
     out = core::A2uiSurfaceState{};
@@ -159,38 +186,35 @@ CydWifiSync::PollStatus CydWifiSync::pollSync(const uint8_t selfMac[6],
 
     char macStr[18];
     core::macToString(selfMac, macStr, sizeof(macStr));
-    char fullUrl[240];
+    char fullUrl[320];
     std::snprintf(fullUrl, sizeof(fullUrl),
-                  "%s/api/cyd/sync?mac=%s&rssi=%d&view=%s&muted=%u",
+                  "%s/api/cyd/sync?mac=%s&rssi=%d&view=%s&muted=%u"
+                  "&rst=%s&boot=%lu&up=%lu&heap=%lu&minHeap=%lu&stack=%lu",
                   url_, macStr, static_cast<int>(WiFi.RSSI()),
                   (viewStr && viewStr[0]) ? viewStr : "face",
-                  muted ? 1u : 0u);
+                  muted ? 1u : 0u,
+                  (health.resetReason && health.resetReason[0]) ? health.resetReason : "UNKNOWN",
+                  static_cast<unsigned long>(health.bootCount),
+                  static_cast<unsigned long>(health.uptimeSec),
+                  static_cast<unsigned long>(health.freeHeap),
+                  static_cast<unsigned long>(health.minFreeHeap),
+                  static_cast<unsigned long>(health.stackFree));
 
-    HTTPClient http;
-    WiFiClient plain;
-    WiFiClientSecure tls;
-    if (!beginHttp(http, plain, tls, fullUrl)) {
-        hadWifiConnectBeforeFail_ = true;
-        lastHttpCode_ = -1;
-        Serial.printf("# CYD Wi-Fi HTTP=-1 status=%d\n", static_cast<int>(WiFi.status()));
-        return PollStatus::Failed;
-    }
-    http.setTimeout(HTTP_TIMEOUT_MS);
-    attachAuthHeader(http, token_);
-
-    const int code = http.GET();
+    String payload;
+    const int code = runHttp(fullUrl, HTTP_TIMEOUT_MS, token_, [&](HTTPClient& http) {
+        const int c = http.GET();
+        if (c == 200) payload = http.getString();
+        return c;
+    });
     hadWifiConnectBeforeFail_ = true;
     lastHttpCode_ = code;
     if (code == 200) {
-        String payload = http.getString();
-        http.end();
         if (core::parseA2uiSyncJson(payload.c_str(), out) && out.ok) {
             return PollStatus::Ok;
         }
         Serial.printf("# CYD Wi-Fi HTTP=200(bad_json) status=%d\n", static_cast<int>(WiFi.status()));
         return PollStatus::Failed;
     }
-    http.end();
     Serial.printf("# CYD Wi-Fi HTTP=%d status=%d\n", code, static_cast<int>(WiFi.status()));
     return PollStatus::Failed;
 }
@@ -204,36 +228,31 @@ bool CydWifiSync::fetchAndPlayAudio(uint32_t audioId, uint32_t expectedLen, CydA
     std::snprintf(fullUrl, sizeof(fullUrl), "%s/api/cyd/audio/%lu",
                   url_, static_cast<unsigned long>(audioId));
 
-    HTTPClient http;
-    WiFiClient plain;
-    WiFiClientSecure tls;
-    if (!beginHttp(http, plain, tls, fullUrl)) return false;
-    http.setTimeout(3500);
-    attachAuthHeader(http, token_);
-
-    const int code = http.GET();
     size_t totalRead = 0;
-    if (code == 200) {
-        WiFiClient* stream = http.getStreamPtr();
-        int remaining = http.getSize();
-        const uint32_t startMs = millis();
-        while (http.connected() && (remaining > 0 || remaining == -1) &&
-               totalRead < core::A2UI_MAX_AUDIO_LEN && (millis() - startMs) < 4000u) {
-            const size_t avail = stream->available();
-            if (avail > 0u) {
-                const size_t space = core::A2UI_MAX_AUDIO_LEN - totalRead;
-                const size_t toRead = (avail < space) ? avail : space;
-                const int got = stream->readBytes(gAudioBuf + totalRead, toRead);
-                if (got > 0) {
-                    totalRead += static_cast<size_t>(got);
-                    if (remaining > 0) remaining -= got;
+    (void)runHttp(fullUrl, 3500, token_, [&](HTTPClient& http) {
+        const int code = http.GET();
+        if (code == 200) {
+            WiFiClient* stream = http.getStreamPtr();
+            int remaining = http.getSize();
+            const uint32_t startMs = millis();
+            while (http.connected() && (remaining > 0 || remaining == -1) &&
+                   totalRead < core::A2UI_MAX_AUDIO_LEN && (millis() - startMs) < 4000u) {
+                const size_t avail = stream->available();
+                if (avail > 0u) {
+                    const size_t space = core::A2UI_MAX_AUDIO_LEN - totalRead;
+                    const size_t toRead = (avail < space) ? avail : space;
+                    const int got = stream->readBytes(gAudioBuf + totalRead, toRead);
+                    if (got > 0) {
+                        totalRead += static_cast<size_t>(got);
+                        if (remaining > 0) remaining -= got;
+                    }
+                } else {
+                    delay(2);
                 }
-            } else {
-                delay(2);
             }
         }
-    }
-    http.end();
+        return code;
+    });
 
     if (totalRead > 0u) {
         delay(25); // let Wi-Fi TCP ACK/FIN settle before SC8002B speaker amp ramps up
@@ -254,18 +273,12 @@ bool CydWifiSync::postAction(const uint8_t selfMac[6],
     char fullUrl[144];
     std::snprintf(fullUrl, sizeof(fullUrl), "%s/api/cyd/action", url_);
 
-    HTTPClient http;
-    WiFiClient plain;
-    WiFiClientSecure tls;
-    if (!beginHttp(http, plain, tls, fullUrl)) return false;
-    http.setTimeout(4500);
-    http.addHeader("Content-Type", "application/json");
-    attachAuthHeader(http, token_);
-
-    const int code = http.POST(
-        const_cast<uint8_t*>(reinterpret_cast<const uint8_t*>(body)),
-        std::strlen(body));
-    http.end();
+    const int code = runHttp(fullUrl, 4500, token_, [&](HTTPClient& http) {
+        http.addHeader("Content-Type", "application/json");
+        return http.POST(
+            const_cast<uint8_t*>(reinterpret_cast<const uint8_t*>(body)),
+            std::strlen(body));
+    });
     return code >= 200 && code < 300;
 }
 

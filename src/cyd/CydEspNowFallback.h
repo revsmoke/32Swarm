@@ -11,6 +11,7 @@ class CydEspNowFallback {
 public:
     bool begin(uint8_t wifiChannel, uint8_t outSelfMac[6]);
     bool restoreChannel(uint8_t wifiChannel);
+    void deinit();
     bool isReady() const { return ready_; }
 
     bool pollPackets(uint32_t nowMs, bool muted, const char* wifiDiag,

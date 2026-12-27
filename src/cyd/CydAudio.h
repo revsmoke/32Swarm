@@ -28,5 +28,6 @@ private:
     void rampDac(uint8_t fromLevel, uint8_t toLevel);
 
     bool muted_ = false;
+    bool wdtSubscribed_ = false;
     uint8_t speakerGainPct_ = 55;
 };

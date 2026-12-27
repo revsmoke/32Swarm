@@ -30,6 +30,7 @@ constexpr uint8_t MAX_SPEAKER_GAIN_PCT = 70u;
 
 void CydAudio::begin() {
     dacWrite(cyd::PIN_DAC_SPEAKER, 0);
+    wdtSubscribed_ = (esp_task_wdt_status(nullptr) == ESP_OK);
 }
 
 void CydAudio::setSpeakerGain(uint8_t gainPct) {
@@ -85,7 +86,7 @@ void CydAudio::playSequence(const ToneStep* steps, size_t count) {
                 dacWrite(cyd::PIN_DAC_SPEAKER, static_cast<uint8_t>(sample));
                 nextUs += SAMPLE_PERIOD_US;
                 if ((i & 127u) == 0u) yield();
-                if ((i & 255u) == 0u) (void)esp_task_wdt_reset();
+                if (wdtSubscribed_ && (i & 255u) == 0u) (void)esp_task_wdt_reset();
             }
         }
 
@@ -97,7 +98,7 @@ void CydAudio::playSequence(const ToneStep* steps, size_t count) {
                 while (static_cast<int32_t>(micros() - nextUs) < 0) {}
                 nextUs += SAMPLE_PERIOD_US;
                 if ((g & 127u) == 0u) yield();
-                if ((g & 255u) == 0u) (void)esp_task_wdt_reset();
+                if (wdtSubscribed_ && (g & 255u) == 0u) (void)esp_task_wdt_reset();
             }
         }
     }
@@ -199,7 +200,7 @@ void CydAudio::playPcm8k(const uint8_t* data, size_t len) {
         dacWrite(cyd::PIN_DAC_SPEAKER, s);
         nextUs += SAMPLE_PERIOD_US;
         if ((i & 63u) == 0u) yield();
-        if ((i & 255u) == 0u) (void)esp_task_wdt_reset();
+        if (wdtSubscribed_ && (i & 255u) == 0u) (void)esp_task_wdt_reset();
     }
 
     rampDac(lastScaled, 0);

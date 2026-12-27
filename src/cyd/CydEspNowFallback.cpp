@@ -120,6 +120,13 @@ bool CydEspNowFallback::restoreChannel(uint8_t wifiChannel) {
     return true;
 }
 
+void CydEspNowFallback::deinit() {
+    if (!ready_) return;
+    esp_now_unregister_recv_cb();
+    esp_now_deinit();
+    ready_ = false;
+}
+
 bool CydEspNowFallback::broadcastPacket(const core::SwarmPacket& pkt) {
     if (!ready_) return false;
     return esp_now_send(core::BROADCAST_MAC,
