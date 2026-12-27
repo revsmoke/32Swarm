@@ -76,6 +76,52 @@ bool sessionUnchanged(const core::SuperSessionTable& sessions, const char* short
     return false;
 }
 
+void attachAuthHeader(HTTPClient& http, const char* token) {
+    if (token && token[0] != '\0') {
+        char auth[80];
+        std::snprintf(auth, sizeof(auth), "Bearer %s", token);
+        http.addHeader("Authorization", auth);
+    }
+}
+
+template <typename Fn>
+__attribute__((noinline))
+int runTlsHttp(const char* url, uint16_t timeoutMs, const char* token, Fn&& fn) {
+    WiFiClientSecure tls;
+    tls.setInsecure();
+    HTTPClient http;
+    if (!http.begin(tls, url)) return -1;
+    http.setReuse(false);
+    http.setTimeout(timeoutMs);
+    attachAuthHeader(http, token);
+    const int code = fn(http);
+    http.end();
+    tls.stop();
+    return code;
+}
+
+template <typename Fn>
+int runPlainHttp(const char* url, uint16_t timeoutMs, const char* token, Fn&& fn) {
+    WiFiClient plain;
+    HTTPClient http;
+    if (!http.begin(plain, url)) return -1;
+    http.setReuse(false);
+    http.setTimeout(timeoutMs);
+    attachAuthHeader(http, token);
+    const int code = fn(http);
+    http.end();
+    plain.stop();
+    return code;
+}
+
+template <typename Fn>
+int runHttp(const char* url, uint16_t timeoutMs, const char* token, Fn&& fn) {
+    if (std::strncmp(url, "https://", 8) == 0) {
+        return runTlsHttp(url, timeoutMs, token, fn);
+    }
+    return runPlainHttp(url, timeoutMs, token, fn);
+}
+
 } // namespace
 
 void WifiBridge::begin() {
@@ -161,29 +207,16 @@ bool WifiBridge::pollSync(bool usbDaemonActive,
                   url_, macStr, static_cast<unsigned>(battPct),
                   static_cast<unsigned>(battMv), static_cast<unsigned>(sessions.count()));
 
-    HTTPClient http;
-    WiFiClient plainClient;
-    WiFiClientSecure tlsClient;
-    if (std::strncmp(fullUrl, "https://", 8) == 0) {
-        tlsClient.setInsecure();
-        http.begin(tlsClient, fullUrl);
-    } else {
-        http.begin(plainClient, fullUrl);
-    }
-    http.setTimeout(1500);
-    if (token_[0] != '\0') {
-        char auth[80];
-        std::snprintf(auth, sizeof(auth), "Bearer %s", token_);
-        http.addHeader("Authorization", auth);
-    }
-
-    const int code = http.GET();
+    String payload;
+    const int code = runHttp(fullUrl, 1500, token_, [&](HTTPClient& http) {
+        const int c = http.GET();
+        if (c == 200) payload = http.getString();
+        return c;
+    });
     if (code == 200) {
         out.httpOk = true;
-        String payload = http.getString();
         parseSyncResponse(payload.c_str(), sessions, nowMs, out, onCommand);
     }
-    http.end();
     return true;
 }
 
@@ -192,25 +225,11 @@ bool WifiBridge::postEvent(const char* jsonBody) {
     char fullUrl[128];
     std::snprintf(fullUrl, sizeof(fullUrl), "%s/api/remote/event", url_);
 
-    HTTPClient http;
-    WiFiClient plainClient;
-    WiFiClientSecure tlsClient;
-    if (std::strncmp(fullUrl, "https://", 8) == 0) {
-        tlsClient.setInsecure();
-        http.begin(tlsClient, fullUrl);
-    } else {
-        http.begin(plainClient, fullUrl);
-    }
-    http.setTimeout(1500);
-    http.addHeader("Content-Type", "application/json");
-    if (token_[0] != '\0') {
-        char auth[80];
-        std::snprintf(auth, sizeof(auth), "Bearer %s", token_);
-        http.addHeader("Authorization", auth);
-    }
-    const int code = http.POST(const_cast<uint8_t*>(reinterpret_cast<const uint8_t*>(jsonBody)),
-                               std::strlen(jsonBody));
-    http.end();
+    const int code = runHttp(fullUrl, 1500, token_, [&](HTTPClient& http) {
+        http.addHeader("Content-Type", "application/json");
+        return http.POST(const_cast<uint8_t*>(reinterpret_cast<const uint8_t*>(jsonBody)),
+                         std::strlen(jsonBody));
+    });
     return code >= 200 && code < 300;
 }
 

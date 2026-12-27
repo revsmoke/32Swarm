@@ -45,26 +45,30 @@ void attachAuthHeader(HTTPClient& http, const char* token) {
 template <typename Fn>
 __attribute__((noinline))
 int runTlsHttp(const char* url, uint16_t timeoutMs, const char* token, Fn&& fn) {
-    HTTPClient http;
     WiFiClientSecure tls;
     tls.setInsecure();
+    HTTPClient http;
     if (!http.begin(tls, url)) return -1;
+    http.setReuse(false);
     http.setTimeout(timeoutMs);
     attachAuthHeader(http, token);
     const int code = fn(http);
     http.end();
+    tls.stop();
     return code;
 }
 
 template <typename Fn>
 int runPlainHttp(const char* url, uint16_t timeoutMs, const char* token, Fn&& fn) {
-    HTTPClient http;
     WiFiClient plain;
+    HTTPClient http;
     if (!http.begin(plain, url)) return -1;
+    http.setReuse(false);
     http.setTimeout(timeoutMs);
     attachAuthHeader(http, token);
     const int code = fn(http);
     http.end();
+    plain.stop();
     return code;
 }
 

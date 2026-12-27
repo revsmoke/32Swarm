@@ -40,6 +40,44 @@ void attachAuthHeader(HTTPClient& http, const char* token) {
     }
 }
 
+template <typename Fn>
+__attribute__((noinline))
+int runTlsHttp(const char* url, uint16_t timeoutMs, const char* token, Fn&& fn) {
+    WiFiClientSecure tls;
+    tls.setInsecure();
+    HTTPClient http;
+    if (!http.begin(tls, url)) return -1;
+    http.setReuse(false);
+    http.setTimeout(timeoutMs);
+    attachAuthHeader(http, token);
+    const int code = fn(http);
+    http.end();
+    tls.stop();
+    return code;
+}
+
+template <typename Fn>
+int runPlainHttp(const char* url, uint16_t timeoutMs, const char* token, Fn&& fn) {
+    WiFiClient plain;
+    HTTPClient http;
+    if (!http.begin(plain, url)) return -1;
+    http.setReuse(false);
+    http.setTimeout(timeoutMs);
+    attachAuthHeader(http, token);
+    const int code = fn(http);
+    http.end();
+    plain.stop();
+    return code;
+}
+
+template <typename Fn>
+int runHttp(const char* url, uint16_t timeoutMs, const char* token, Fn&& fn) {
+    if (std::strncmp(url, "https://", 8) == 0) {
+        return runTlsHttp(url, timeoutMs, token, fn);
+    }
+    return runPlainHttp(url, timeoutMs, token, fn);
+}
+
 } // namespace
 
 void C3WifiBridge::begin() {
@@ -145,28 +183,18 @@ C3WifiBridge::PollStatus C3WifiBridge::pollBoardSync(const core::SwarmNodeState&
                   static_cast<int>(WiFi.RSSI()),
                   static_cast<unsigned long>(nowMs));
 
-    HTTPClient http;
-    WiFiClient plainClient;
-    WiFiClientSecure tlsClient;
-    if (std::strncmp(fullUrl, "https://", 8) == 0) {
-        tlsClient.setInsecure();
-        http.begin(tlsClient, fullUrl);
-    } else {
-        http.begin(plainClient, fullUrl);
-    }
-    http.setTimeout(HTTP_TIMEOUT_MS);
-    attachAuthHeader(http, token_);
-
-    const int code = http.GET();
+    String payload;
+    const int code = runHttp(fullUrl, HTTP_TIMEOUT_MS, token_, [&](HTTPClient& http) {
+        const int c = http.GET();
+        if (c == 200) payload = http.getString();
+        return c;
+    });
     if (code == 200) {
-        String payload = http.getString();
-        http.end();
         if (core::parseRemoteBoardSyncJson(payload.c_str(), out) && out.ok) {
             return PollStatus::Ok;
         }
         return PollStatus::Failed;
     }
-    http.end();
     return PollStatus::Failed;
 }
 
@@ -177,23 +205,12 @@ bool C3WifiBridge::postEvent(const char* jsonBody) {
     char fullUrl[140];
     std::snprintf(fullUrl, sizeof(fullUrl), "%s/api/remote/event", url_);
 
-    HTTPClient http;
-    WiFiClient plainClient;
-    WiFiClientSecure tlsClient;
-    if (std::strncmp(fullUrl, "https://", 8) == 0) {
-        tlsClient.setInsecure();
-        http.begin(tlsClient, fullUrl);
-    } else {
-        http.begin(plainClient, fullUrl);
-    }
-    http.setTimeout(HTTP_TIMEOUT_MS);
-    http.addHeader("Content-Type", "application/json");
-    attachAuthHeader(http, token_);
-
-    const int code = http.POST(
-        const_cast<uint8_t*>(reinterpret_cast<const uint8_t*>(jsonBody)),
-        std::strlen(jsonBody));
-    http.end();
+    const int code = runHttp(fullUrl, HTTP_TIMEOUT_MS, token_, [&](HTTPClient& http) {
+        http.addHeader("Content-Type", "application/json");
+        return http.POST(
+            const_cast<uint8_t*>(reinterpret_cast<const uint8_t*>(jsonBody)),
+            std::strlen(jsonBody));
+    });
     return code >= 200 && code < 300;
 }
 
