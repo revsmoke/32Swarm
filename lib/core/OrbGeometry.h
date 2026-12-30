@@ -48,6 +48,8 @@ struct OrbSyncExtras {
     char orbView[16] = "";
 };
 
+int16_t mirrorOrbCoord(int32_t raw);
+
 int16_t chordWidthAtY(int16_t y, int16_t radius = ORB_SAFE_RADIUS);
 
 size_t computeOrbitalNodes(size_t count, int16_t orbitRadius, float startDeg,

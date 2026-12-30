@@ -67,6 +67,12 @@ bool skipVal(const char*& p) {
 
 } // namespace
 
+int16_t mirrorOrbCoord(int32_t raw) {
+    if (raw < 0) raw = 0;
+    if (raw >= ORB_SCREEN_SIZE) raw = ORB_SCREEN_SIZE - 1;
+    return static_cast<int16_t>((ORB_SCREEN_SIZE - 1) - raw);
+}
+
 int16_t chordWidthAtY(int16_t y, int16_t radius) {
     if (radius <= 0) return 0;
     const int32_t dy = static_cast<int32_t>(y) - static_cast<int32_t>(ORB_CENTER);

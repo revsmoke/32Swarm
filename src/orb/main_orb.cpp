@@ -67,6 +67,7 @@ uint32_t gLastRenderMs = 0;
 uint32_t gLastChimeId = 0;
 uint32_t gLastAudioId = 0;
 bool gHasSyncedOnce = false;
+bool gSuppressWakeTap = false;
 uint32_t gLocalRev = 1;
 core::SwarmMood gPreviewMood = core::SwarmMood::Idle;
 
@@ -228,25 +229,33 @@ void pollUsbSerial(uint32_t nowMs) {
 void handleTouchEvent(const OrbTouchEvent& ev, uint32_t nowMs) {
     const bool wasOff = (gPowerSnap.mode != core::OrbPowerMode::Active);
     gPower.noteActivity(nowMs);
-    if (wasOff) {
+    if (wasOff || gSuppressWakeTap) {
+        gSuppressWakeTap = false;
         gAudio.playTap();
         return; // First tap wakes display cleanly without accidental button fire
     }
 
     if (ev.gesture == core::OrbSwipeDir::Left) {
         gViewIdx = (gViewIdx + 1u) % core::ORB_VIEW_COUNT;
+        Serial.printf("# ORB touch gest=%u (%d,%d) hit=0:0\n",
+                      static_cast<unsigned>(ev.gesture), static_cast<int>(ev.x), static_cast<int>(ev.y));
         gAudio.playTap();
         postAndSync("view", core::orbViewName(gViewIdx), nowMs);
         return;
     }
     if (ev.gesture == core::OrbSwipeDir::Right) {
         gViewIdx = (gViewIdx + core::ORB_VIEW_COUNT - 1u) % core::ORB_VIEW_COUNT;
+        Serial.printf("# ORB touch gest=%u (%d,%d) hit=0:0\n",
+                      static_cast<unsigned>(ev.gesture), static_cast<int>(ev.x), static_cast<int>(ev.y));
         gAudio.playTap();
         postAndSync("view", core::orbViewName(gViewIdx), nowMs);
         return;
     }
 
     const OrbHitTarget hit = gRenderer.hitTest(ev.x, ev.y);
+    Serial.printf("# ORB touch gest=%u (%d,%d) hit=%u:%d\n",
+                  static_cast<unsigned>(ev.gesture), static_cast<int>(ev.x), static_cast<int>(ev.y),
+                  static_cast<unsigned>(hit.kind), static_cast<int>(hit.index));
     if (hit.kind == OrbHitKind::None) return;
     gAudio.playTap();
 
@@ -384,11 +393,11 @@ void loop() {
         }
     }
 
-    if (gTouch.isInterruptLow() && gPowerSnap.mode == core::OrbPowerMode::ScreenOff) {
+    if (gTouch.hasPendingIrq() && gPowerSnap.mode == core::OrbPowerMode::ScreenOff) {
+        gSuppressWakeTap = true;
         gPower.noteActivity(nowMs);
     }
-    const OrbTouchEvent tev = gTouch.poll(nowMs);
-    if (tev.valid) handleTouchEvent(tev, nowMs);
+    if (const OrbTouchEvent tev = gTouch.poll(nowMs); tev.valid) handleTouchEvent(tev, nowMs);
 
     const core::ButtonEvent bev = gBootBtn.update(orb::isBootButtonHigh(), nowMs);
     if (bev == core::ButtonEvent::SingleClick) {
@@ -467,29 +476,20 @@ void loop() {
 
     if (gPowerSnap.displayOn && (nowMs - gLastRenderMs) >= RENDER_INTERVAL_MS) {
         gLastRenderMs = nowMs;
-        const bool identify = gEspNow.isIdentifyActive(nowMs) || core::isIdentifySurface(gSurface);
-        if (identify) {
+        if (gEspNow.isIdentifyActive(nowMs) || core::isIdentifySurface(gSurface)) {
             gRenderer.renderIdentifyOverlay(gDisplay, gSelfMac, gEspNow.slot(), nowMs);
         } else {
             OrbRenderContext ctx;
-            ctx.activeView = (gPowerSnap.mode == core::OrbPowerMode::DimWatch)
-                ? "watch" : core::orbViewName(gViewIdx);
-            ctx.linkBadge = currentLinkBadge();
-            ctx.powerMode = core::orbPowerModeName(gPowerSnap.mode);
-            ctx.usbPresent = gPmicStatus.usbPresent;
-            ctx.charging = gPmicStatus.charging;
-            ctx.battPct = gPmicStatus.battPct;
-            ctx.battMv = gPmicStatus.battMv;
-            ctx.brightnessPct = gDisplay.brightness();
-            ctx.volumePct = gAudio.speakerGain();
-            ctx.rssi = gWifi.rssi();
-            ctx.uptimeSec = nowMs / 1000u;
-            ctx.bootCount = gBootCount;
-            ctx.freeHeap = ESP.getFreeHeap();
-            ctx.freePsram = ESP.getFreePsram();
-            ctx.rtc = gRtcNow;
+            ctx.activeView = (gPowerSnap.mode == core::OrbPowerMode::DimWatch) ? "watch" : core::orbViewName(gViewIdx);
+            ctx.linkBadge = currentLinkBadge(); ctx.powerMode = core::orbPowerModeName(gPowerSnap.mode);
+            ctx.usbPresent = gPmicStatus.usbPresent; ctx.charging = gPmicStatus.charging;
+            ctx.battPct = gPmicStatus.battPct; ctx.battMv = gPmicStatus.battMv;
+            ctx.brightnessPct = gDisplay.brightness(); ctx.volumePct = gAudio.speakerGain();
+            ctx.rssi = gWifi.rssi(); ctx.uptimeSec = nowMs / 1000u; ctx.bootCount = gBootCount;
+            ctx.freeHeap = ESP.getFreeHeap(); ctx.freePsram = ESP.getFreePsram(); ctx.rtc = gRtcNow;
             gRenderer.render(gDisplay, gSurface, ctx, nowMs);
         }
+        if (const OrbTouchEvent tev2 = gTouch.poll(millis()); tev2.valid) handleTouchEvent(tev2, millis());
     }
-    delay(10);
+    delay(2);
 }

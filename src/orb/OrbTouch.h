@@ -16,15 +16,23 @@ public:
     bool begin();
     bool isReady() const { return ready_; }
 
-    // Poll touch controller; emits event on finger lift (tap or directional swipe)
+    // Poll touch controller; emits immediately on explicit lift or lift-timeout fallback
     OrbTouchEvent poll(uint32_t nowMs);
 
-    // Quick non-consuming wake check via INT pin (for ScreenOff wake)
+    // Non-consuming wake check for ScreenOff (latched ISR flag OR live INT LOW)
+    bool hasPendingIrq() const;
     bool isInterruptLow() const;
 
 private:
-    bool readRawPoint(bool& outPressed, int16_t& outX, int16_t& outY);
+    enum class ReadKind : uint8_t {
+        Ignore = 0,
+        Press = 1,
+        Release = 2
+    };
+
+    ReadKind readFrame(int16_t& outX, int16_t& outY);
     void ackTouch();
+    OrbTouchEvent emitTracked(uint32_t nowMs);
 
     bool ready_ = false;
     bool tracking_ = false;
@@ -33,5 +41,6 @@ private:
     int16_t lastX_ = 0;
     int16_t lastY_ = 0;
     uint32_t lastSeenMs_ = 0;
+    uint32_t lastPollMs_ = 0;
     uint32_t lastEmitMs_ = 0;
 };

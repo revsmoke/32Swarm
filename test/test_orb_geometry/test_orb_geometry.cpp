@@ -153,11 +153,22 @@ void test_orb_power_state_machine_usb_battery_wake_and_low_batt() {
     TEST_ASSERT_EQUAL_UINT8(40u, sLow.targetBrightness);
 }
 
+void test_mirror_orb_coord_clamping_and_inversion() {
+    TEST_ASSERT_EQUAL_INT16(465, mirrorOrbCoord(0));
+    TEST_ASSERT_EQUAL_INT16(0, mirrorOrbCoord(465));
+    TEST_ASSERT_EQUAL_INT16(360, mirrorOrbCoord(105));
+    TEST_ASSERT_EQUAL_INT16(233, mirrorOrbCoord(232));
+    // Out-of-bounds clamped before mirroring
+    TEST_ASSERT_EQUAL_INT16(465, mirrorOrbCoord(-20));
+    TEST_ASSERT_EQUAL_INT16(0, mirrorOrbCoord(999));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_chord_width_and_orbital_nodes_inside_safe_circle);
     RUN_TEST(test_circular_hit_tests_swipes_and_card_buttons);
     RUN_TEST(test_parse_orb_sync_extras);
     RUN_TEST(test_orb_power_state_machine_usb_battery_wake_and_low_batt);
+    RUN_TEST(test_mirror_orb_coord_clamping_and_inversion);
     return UNITY_END();
 }

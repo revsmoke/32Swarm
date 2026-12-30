@@ -7,13 +7,23 @@
 
 namespace {
 
-constexpr uint32_t LIFT_TIMEOUT_MS = 65;
-constexpr uint32_t EMIT_DEBOUNCE_MS = 220;
+constexpr uint8_t CST9217_FRAME_LEN = 15; // MAX_FINGER_NUM(2) * 5 + 5
+constexpr uint32_t TRACK_POLL_MS = 12;    // ~80 Hz smooth swipe tracking
+constexpr uint32_t LIFT_TIMEOUT_MS = 110; // Safety fallback if release frame missed
+constexpr uint32_t EMIT_DEBOUNCE_MS = 140;
 
-int16_t clampCoord(int32_t v) {
-    if (v < 0) return 0;
-    if (v >= core::ORB_SCREEN_SIZE) return static_cast<int16_t>(core::ORB_SCREEN_SIZE - 1);
-    return static_cast<int16_t>(v);
+volatile bool gTouchIrqFlag = false;
+
+void IRAM_ATTR onOrbTouchIrq() {
+    gTouchIrqFlag = true;
+}
+
+bool takeIrqFlag() {
+    noInterrupts();
+    const bool f = gTouchIrqFlag;
+    gTouchIrqFlag = false;
+    interrupts();
+    return f;
 }
 
 } // namespace
@@ -26,17 +36,28 @@ bool OrbTouch::begin() {
     delay(50);
 
     pinMode(orb::PIN_TOUCH_INT, INPUT_PULLUP);
+    noInterrupts();
+    gTouchIrqFlag = false;
+    interrupts();
 
     Wire.beginTransmission(orb::ADDR_CST9217);
     ready_ = (Wire.endTransmission() == 0);
     if (!ready_) {
         Serial.println("# ORB WARN: CST9217 (0x5A) not detected on I2C");
+        return false;
     }
-    return ready_;
+
+    attachInterrupt(digitalPinToInterrupt(orb::PIN_TOUCH_INT), onOrbTouchIrq, FALLING);
+    ackTouch();
+    return true;
 }
 
 bool OrbTouch::isInterruptLow() const {
     return digitalRead(orb::PIN_TOUCH_INT) == LOW;
+}
+
+bool OrbTouch::hasPendingIrq() const {
+    return gTouchIrqFlag || isInterruptLow();
 }
 
 void OrbTouch::ackTouch() {
@@ -47,65 +68,86 @@ void OrbTouch::ackTouch() {
     Wire.endTransmission();
 }
 
-bool OrbTouch::readRawPoint(bool& outPressed, int16_t& outX, int16_t& outY) {
-    outPressed = false;
-    if (!ready_) return false;
+OrbTouch::ReadKind OrbTouch::readFrame(int16_t& outX, int16_t& outY) {
+    if (!ready_) return ReadKind::Ignore;
 
     Wire.beginTransmission(orb::ADDR_CST9217);
     Wire.write(0xD0);
     Wire.write(0x00);
-    if (Wire.endTransmission(false) != 0) return false;
+    if (Wire.endTransmission(false) != 0) return ReadKind::Ignore;
 
-    uint8_t buf[8] = {0};
-    if (Wire.requestFrom(orb::ADDR_CST9217, static_cast<uint8_t>(8)) != 8) return false;
-    for (int i = 0; i < 8; ++i) buf[i] = Wire.read();
+    uint8_t buf[CST9217_FRAME_LEN] = {0};
+    if (Wire.requestFrom(orb::ADDR_CST9217, CST9217_FRAME_LEN) != CST9217_FRAME_LEN) {
+        return ReadKind::Ignore;
+    }
+    for (uint8_t i = 0; i < CST9217_FRAME_LEN; ++i) buf[i] = Wire.read();
 
+    // Always ACK immediately after reading the 15-byte frame
     ackTouch();
 
+    if (buf[6] != 0xABu) return ReadKind::Ignore;
+    if (buf[0] == 0xABu) return ReadKind::Ignore; // Already-ACKed idle buffer
+    if ((buf[4] & 0x80u) != 0u) return ReadKind::Ignore; // Ignore palm cover
+
     const uint8_t touchCount = static_cast<uint8_t>(buf[5] & 0x7Fu);
-    const bool validFrame = (buf[6] == 0xABu) || (touchCount > 0u);
-    if (!validFrame || touchCount == 0u) return true;
-
-    // Status nibble in buf[0] low bits: 0x06 = pressed/moving on CST9217
     const uint8_t status = static_cast<uint8_t>(buf[0] & 0x0Fu);
-    if (status == 0x00u) return true;
 
-    const int32_t rawX = (static_cast<int32_t>(buf[1]) << 4) | ((buf[3] >> 4) & 0x0Fu);
-    const int32_t rawY = (static_cast<int32_t>(buf[2]) << 4) | (buf[3] & 0x0Fu);
-    outX = clampCoord(rawX);
-    outY = clampCoord(rawY);
-    outPressed = true;
-    return true;
+    if (buf[0] != 0xABu && buf[0] != 0x00u && touchCount > 0u && status == 0x06u) {
+        const int32_t rawX = (static_cast<int32_t>(buf[1]) << 4) | ((buf[3] >> 4) & 0x0Fu);
+        const int32_t rawY = (static_cast<int32_t>(buf[2]) << 4) | (buf[3] & 0x0Fu);
+        // Waveshare mounts CST9217 180-deg inverted relative to CO5300 rotation 0
+        outX = core::mirrorOrbCoord(rawX);
+        outY = core::mirrorOrbCoord(rawY);
+        return ReadKind::Press;
+    }
+
+    if (touchCount == 0u || status == 0x00u) {
+        return ReadKind::Release;
+    }
+    return ReadKind::Ignore;
+}
+
+OrbTouchEvent OrbTouch::emitTracked(uint32_t nowMs) {
+    OrbTouchEvent ev{};
+    tracking_ = false;
+    if ((nowMs - lastEmitMs_) >= EMIT_DEBOUNCE_MS) {
+        lastEmitMs_ = nowMs;
+        ev.valid = true;
+        ev.gesture = core::classifyOrbSwipe(startX_, startY_, lastX_, lastY_);
+        ev.x = (ev.gesture == core::OrbSwipeDir::Tap) ? lastX_ : startX_;
+        ev.y = (ev.gesture == core::OrbSwipeDir::Tap) ? lastY_ : startY_;
+    }
+    return ev;
 }
 
 OrbTouchEvent OrbTouch::poll(uint32_t nowMs) {
     OrbTouchEvent ev{};
     if (!ready_) return ev;
 
-    bool pressed = false;
-    int16_t x = 0, y = 0;
-    const bool shouldRead = isInterruptLow() || tracking_;
-    if (shouldRead && readRawPoint(pressed, x, y) && pressed) {
-        if (!tracking_) {
-            tracking_ = true;
-            startX_ = x;
-            startY_ = y;
+    const bool irqFired = takeIrqFlag();
+    const bool dueTrack = tracking_ && ((nowMs - lastPollMs_) >= TRACK_POLL_MS);
+    if (irqFired || isInterruptLow() || dueTrack) {
+        lastPollMs_ = nowMs;
+        int16_t x = 0, y = 0;
+        const ReadKind kind = readFrame(x, y);
+        if (kind == ReadKind::Press) {
+            if (!tracking_) {
+                tracking_ = true;
+                startX_ = x;
+                startY_ = y;
+            }
+            lastX_ = x;
+            lastY_ = y;
+            lastSeenMs_ = nowMs;
+            return ev;
         }
-        lastX_ = x;
-        lastY_ = y;
-        lastSeenMs_ = nowMs;
-        return ev;
+        if (kind == ReadKind::Release && tracking_) {
+            return emitTracked(nowMs);
+        }
     }
 
     if (tracking_ && (nowMs - lastSeenMs_) >= LIFT_TIMEOUT_MS) {
-        tracking_ = false;
-        if ((nowMs - lastEmitMs_) >= EMIT_DEBOUNCE_MS) {
-            lastEmitMs_ = nowMs;
-            ev.valid = true;
-            ev.gesture = core::classifyOrbSwipe(startX_, startY_, lastX_, lastY_);
-            ev.x = (ev.gesture == core::OrbSwipeDir::Tap) ? lastX_ : startX_;
-            ev.y = (ev.gesture == core::OrbSwipeDir::Tap) ? lastY_ : startY_;
-        }
+        return emitTracked(nowMs);
     }
     return ev;
 }

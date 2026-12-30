@@ -21,8 +21,9 @@ constexpr int16_t kDeckSliderW = 136;
 constexpr int16_t kCardWidgetX = 86;
 constexpr int16_t kCardWidgetW = 294;
 
-bool rectHit(const core::TouchRect& r, int16_t tx, int16_t ty) {
-    return tx >= r.x && tx < (r.x + r.w) && ty >= r.y && ty < (r.y + r.h);
+bool rectHitPadXY(const core::TouchRect& r, int16_t tx, int16_t ty, int16_t padX, int16_t padY) {
+    return tx >= (r.x - padX) && tx < (r.x + r.w + padX) &&
+           ty >= (r.y - padY) && ty < (r.y + r.h + padY);
 }
 
 } // namespace
@@ -342,23 +343,23 @@ void OrbA2uiRenderer::renderIdentifyOverlay(OrbDisplay& disp, const uint8_t self
 OrbHitTarget OrbA2uiRenderer::hitTest(int16_t tx, int16_t ty) const {
     if (inIdentify_) return {};
     if (hasStackNav_) {
-        if (rectHit(kStackPrevRect, tx, ty)) return {OrbHitKind::StackPrev, 0, 0};
-        if (rectHit(kStackNextRect, tx, ty)) return {OrbHitKind::StackNext, 1, 0};
+        if (rectHitPadXY(kStackPrevRect, tx, ty, 12, 12)) return {OrbHitKind::StackPrev, 0, 0};
+        if (rectHitPadXY(kStackNextRect, tx, ty, 12, 12)) return {OrbHitKind::StackNext, 1, 0};
     }
     if (hasOrbPills_) {
-        if (rectHit(kOrbBriefRect, tx, ty)) return {OrbHitKind::OrbBrief, 0, 0};
-        if (rectHit(kOrbMuteRect, tx, ty))  return {OrbHitKind::OrbMute, 1, 0};
+        if (rectHitPadXY(kOrbBriefRect, tx, ty, 3, 12)) return {OrbHitKind::OrbBrief, 0, 0};
+        if (rectHitPadXY(kOrbMuteRect, tx, ty, 3, 12))  return {OrbHitKind::OrbMute, 1, 0};
     }
     if (hasDeckControls_) {
-        if (rectHit(kDeckBrightRect, tx, ty)) {
+        if (rectHitPadXY(kDeckBrightRect, tx, ty, 6, 5)) {
             uint8_t v = core::computeSliderValueFromX(tx, kDeckSliderX, kDeckSliderW);
             if (v < 25u) v = 25u;
             return {OrbHitKind::DeckBrightness, 0, v};
         }
-        if (rectHit(kDeckVolRect, tx, ty)) {
+        if (rectHitPadXY(kDeckVolRect, tx, ty, 6, 5)) {
             return {OrbHitKind::DeckVolume, 0, core::computeSliderValueFromX(tx, kDeckSliderX, kDeckSliderW)};
         }
-        if (rectHit(kDeckThemeRect, tx, ty)) {
+        if (rectHitPadXY(kDeckThemeRect, tx, ty, 6, 5)) {
             return {OrbHitKind::DeckTheme, 0,
                     core::computeSegmentedOptionIndex(tx, kDeckThemeRect.x + 6, kDeckThemeRect.w - 12, 4)};
         }
@@ -369,7 +370,7 @@ OrbHitTarget OrbA2uiRenderer::hitTest(int16_t tx, int16_t ty) const {
         }
     }
     for (size_t i = 0; i < widgetCount_; ++i) {
-        if (rectHit(widgetRects_[i], tx, ty)) {
+        if (rectHitPadXY(widgetRects_[i], tx, ty, 6, 2)) {
             uint8_t val = 0;
             if (widgetKinds_[i] == core::A2uiWidgetKind::Slider) {
                 val = core::computeSliderValueFromX(tx, kCardWidgetX + 120, kCardWidgetW - 140);
@@ -379,8 +380,13 @@ OrbHitTarget OrbA2uiRenderer::hitTest(int16_t tx, int16_t ty) const {
             return {OrbHitKind::CardWidget, static_cast<int8_t>(i), val};
         }
     }
-    const int btn = core::hitTestOrbButtons(tx, ty, btnRects_, btnCount_);
-    return (btn >= 0) ? OrbHitTarget{OrbHitKind::CardButton, static_cast<int8_t>(btn), 0} : OrbHitTarget{};
+    const int16_t btnPadY = (btnCount_ == 4u) ? 4 : 12;
+    for (size_t i = 0; i < btnCount_; ++i) {
+        if (rectHitPadXY(btnRects_[i], tx, ty, 4, btnPadY)) {
+            return {OrbHitKind::CardButton, static_cast<int8_t>(i), 0};
+        }
+    }
+    return {};
 }
 
 void OrbA2uiRenderer::buildOnboardingSurface(const uint8_t selfMac[6], bool wifiConfigured,
