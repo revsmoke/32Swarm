@@ -257,15 +257,15 @@ void handleTouchEvent(const OrbTouchEvent& ev, uint32_t nowMs) {
                   static_cast<unsigned>(ev.gesture), static_cast<int>(ev.x), static_cast<int>(ev.y),
                   static_cast<unsigned>(hit.kind), static_cast<int>(hit.index));
     if (hit.kind == OrbHitKind::None) return;
-    gAudio.playTap();
+    if (hit.kind != OrbHitKind::DeckChime) gAudio.playTap();
 
     if (hit.kind == OrbHitKind::OrbBrief) {
         postAndSync("speak", "", nowMs);
-    } else if (hit.kind == OrbHitKind::OrbMute) {
-        gMuted = !gMuted;
-        gAudio.setMuted(gMuted);
-        gSurface.muted = gMuted;
+    } else if (hit.kind == OrbHitKind::OrbMute || hit.kind == OrbHitKind::DeckMute) {
+        gMuted = !gMuted; gAudio.setMuted(gMuted); gSurface.muted = gMuted;
         postAndSync("mute", gMuted ? "1" : "0", nowMs);
+    } else if (hit.kind == OrbHitKind::DeckChime) {
+        gAudio.playChimeByName("done");
     } else if (hit.kind == OrbHitKind::StackPrev) {
         postAndSync("stack:prev", "", nowMs);
     } else if (hit.kind == OrbHitKind::StackNext) {
@@ -275,23 +275,23 @@ void handleTouchEvent(const OrbTouchEvent& ev, uint32_t nowMs) {
         char act[20];
         std::snprintf(act, sizeof(act), "tile:%d", static_cast<int>(hit.index));
         postAndSync(act, gSurface.tiles[hit.index].label, nowMs);
-    } else if (hit.kind == OrbHitKind::DeckBrightness) {
-        gPower.setUserBrightness(hit.value);
-        gDisplay.setBrightness(hit.value);
-        char pay[8];
-        std::snprintf(pay, sizeof(pay), "%u", static_cast<unsigned>(hit.value));
+    } else if (hit.kind == OrbHitKind::DeckBrightDown || hit.kind == OrbHitKind::DeckBrightUp) {
+        int v = static_cast<int>(gPower.userBrightness()) + ((hit.kind == OrbHitKind::DeckBrightUp) ? 15 : -15);
+        v = (v < 25) ? 25 : (v > 100 ? 100 : v);
+        gPower.setUserBrightness(static_cast<uint8_t>(v)); gDisplay.setBrightness(static_cast<uint8_t>(v));
+        char pay[8]; std::snprintf(pay, sizeof(pay), "%d", v);
         postAndSync("brightness", pay, nowMs);
-    } else if (hit.kind == OrbHitKind::DeckVolume) {
-        gAudio.setSpeakerGain(hit.value);
-        char pay[8];
-        std::snprintf(pay, sizeof(pay), "%u", static_cast<unsigned>(hit.value));
+    } else if (hit.kind == OrbHitKind::DeckVolDown || hit.kind == OrbHitKind::DeckVolUp) {
+        int v = static_cast<int>(gAudio.speakerGain()) + ((hit.kind == OrbHitKind::DeckVolUp) ? 15 : -15);
+        v = (v < 0) ? 0 : (v > 100 ? 100 : v);
+        gAudio.setSpeakerGain(static_cast<uint8_t>(v));
+        char pay[8]; std::snprintf(pay, sizeof(pay), "%d", v);
         postAndSync("widget:speakerGain", pay, nowMs);
-    } else if (hit.kind == OrbHitKind::DeckTheme) {
+    } else if (hit.kind == OrbHitKind::DeckThemeNext) {
         static constexpr const char* kThemeNames[4] = {"console", "amber", "phosphor", "daylight"};
-        const uint8_t ti = (hit.value < 4u) ? hit.value : 0u;
+        const uint8_t ti = static_cast<uint8_t>((static_cast<uint8_t>(gCurrentTheme) + 1u) % 4u);
         gCurrentTheme = static_cast<core::A2uiTheme>(ti);
-        gSurface.theme = gCurrentTheme;
-        orbface::saveThemeToNvs(gCurrentTheme);
+        gSurface.theme = gCurrentTheme; orbface::saveThemeToNvs(gCurrentTheme);
         postAndSync("theme", kThemeNames[ti], nowMs);
     } else if (hit.kind == OrbHitKind::CardWidget && hit.index >= 0 &&
                hit.index < static_cast<int8_t>(gSurface.widgetCount)) {
@@ -299,7 +299,11 @@ void handleTouchEvent(const OrbTouchEvent& ev, uint32_t nowMs) {
         if (!w.disabled) {
             char act[32], pay[8];
             std::snprintf(act, sizeof(act), "widget:%s", w.id);
-            if (w.kind == core::A2uiWidgetKind::Slider || w.kind == core::A2uiWidgetKind::Segmented) {
+            if (w.kind == core::A2uiWidgetKind::Slider) {
+                int nv = static_cast<int>(w.value) + (hit.value ? 15 : -15);
+                nv = (nv < 0) ? 0 : (nv > 100 ? 100 : nv);
+                std::snprintf(pay, sizeof(pay), "%d", nv);
+            } else if (w.kind == core::A2uiWidgetKind::Segmented) {
                 std::snprintf(pay, sizeof(pay), "%u", static_cast<unsigned>(hit.value));
             } else {
                 core::copyCString(w.value ? "0" : "1", pay, sizeof(pay));

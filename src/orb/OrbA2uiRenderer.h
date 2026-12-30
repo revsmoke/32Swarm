@@ -16,9 +16,13 @@ enum class OrbHitKind : uint8_t {
     StackNext = 5,
     OrbBrief = 6,
     OrbMute = 7,
-    DeckBrightness = 8,
-    DeckVolume = 9,
-    DeckTheme = 10
+    DeckBrightDown = 8,
+    DeckBrightUp = 9,
+    DeckVolDown = 10,
+    DeckVolUp = 11,
+    DeckThemeNext = 12,
+    DeckMute = 13,
+    DeckChime = 14
 };
 
 struct OrbHitTarget {

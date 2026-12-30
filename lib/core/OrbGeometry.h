@@ -60,7 +60,7 @@ bool hitTestCircle(int16_t tx, int16_t ty, int16_t cx, int16_t cy, int16_t r);
 int hitTestOrbButtons(int16_t tx, int16_t ty, const TouchRect* rects, size_t count);
 
 OrbSwipeDir classifyOrbSwipe(int16_t startX, int16_t startY, int16_t endX, int16_t endY,
-                             int16_t thresholdPx = 42);
+                             int16_t thresholdPx = 64);
 
 size_t computeOrbCardButtonRects(uint8_t buttonCount, int16_t areaY, int16_t areaH,
                                  TouchRect outRects[MAX_A2UI_BUTTONS]);

@@ -41,9 +41,13 @@ void test_circular_hit_tests_swipes_and_card_buttons() {
     TEST_ASSERT_TRUE(hitTestCircle(263, 233, 233, 233, 30));
     TEST_ASSERT_FALSE(hitTestCircle(264, 233, 233, 233, 30));
 
-    // Swipe classification
+    // Swipe classification (64 px default threshold + 1.3x axis dominance)
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(OrbSwipeDir::Tap),
                             static_cast<uint8_t>(classifyOrbSwipe(200, 200, 215, 210)));
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(OrbSwipeDir::Tap),
+                            static_cast<uint8_t>(classifyOrbSwipe(200, 233, 250, 233))); // 50px wobble -> Tap
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(OrbSwipeDir::Tap),
+                            static_cast<uint8_t>(classifyOrbSwipe(200, 200, 270, 265))); // diagonal -> Tap
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(OrbSwipeDir::Left),
                             static_cast<uint8_t>(classifyOrbSwipe(300, 233, 210, 240)));
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(OrbSwipeDir::Right),
@@ -55,13 +59,15 @@ void test_circular_hit_tests_swipes_and_card_buttons() {
 
     // Card button rects stay inside the circular safe boundary and hit-test cleanly
     TouchRect rects[MAX_A2UI_BUTTONS];
-    TEST_ASSERT_EQUAL_UINT32(2u, static_cast<uint32_t>(computeOrbCardButtonRects(2, 336, 48, rects)));
+    TEST_ASSERT_EQUAL_UINT32(2u, static_cast<uint32_t>(computeOrbCardButtonRects(2, 326, 60, rects)));
+    TEST_ASSERT_EQUAL_INT16(58, rects[0].h);
     TEST_ASSERT_EQUAL_INT(0, hitTestOrbButtons(rects[0].x + 10, rects[0].y + 10, rects, 2));
     TEST_ASSERT_EQUAL_INT(1, hitTestOrbButtons(rects[1].x + 10, rects[1].y + 10, rects, 2));
     TEST_ASSERT_EQUAL_INT(-1, hitTestOrbButtons(10, 10, rects, 2));
 
-    // 4-button 2x2 chord layout stays inside circle
-    TEST_ASSERT_EQUAL_UINT32(4u, static_cast<uint32_t>(computeOrbCardButtonRects(4, 294, 96, rects)));
+    // 4-button 2x2 chord layout (~50 px tall) stays inside circle
+    TEST_ASSERT_EQUAL_UINT32(4u, static_cast<uint32_t>(computeOrbCardButtonRects(4, 286, 108, rects)));
+    TEST_ASSERT_EQUAL_INT16(50, rects[0].h);
     for (size_t i = 0; i < 4u; ++i) {
         const int16_t midY = static_cast<int16_t>(rects[i].y + rects[i].h / 2);
         const int16_t halfChord = static_cast<int16_t>(chordWidthAtY(midY, ORB_SAFE_RADIUS) / 2);

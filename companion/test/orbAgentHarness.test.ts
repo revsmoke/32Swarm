@@ -356,5 +356,14 @@ describe("32Swarm Orb Milestone 1: Companion Harness, USB Coexistence, Routes & 
     expect(brief.ok).toBe(true);
     expect(brief.audioId).toBeGreaterThan(0);
     expect(brief.audioLen).toBeGreaterThan(0);
+
+    // Phase 33.2 Deck ergonomic stepper & chime actions
+    const beforeChime = ((await (await fetch(`${url}/api/orb/status`)).json()) as { chimeId: number }).chimeId;
+    const chAct = (await (await fetch(`${url}/api/orb/action`, {
+      method: "POST", headers: { "Content-Type": "application/json", ...auth },
+      body: JSON.stringify({ surfaceId: "orb_deck", actionId: "chime" }),
+    })).json()) as { sync: { chimeId: number; chime: string } };
+    expect(chAct.sync.chimeId).toBe(beforeChime + 1);
+    expect(chAct.sync.chime).toBe("done");
   });
 });

@@ -118,13 +118,17 @@ int hitTestOrbButtons(int16_t tx, int16_t ty, const TouchRect* rects, size_t cou
 
 OrbSwipeDir classifyOrbSwipe(int16_t startX, int16_t startY, int16_t endX, int16_t endY,
                              int16_t thresholdPx) {
-    const int16_t dx = static_cast<int16_t>(endX - startX);
-    const int16_t dy = static_cast<int16_t>(endY - startY);
-    const int16_t absX = (dx < 0) ? static_cast<int16_t>(-dx) : dx;
-    const int16_t absY = (dy < 0) ? static_cast<int16_t>(-dy) : dy;
-    if (absX < thresholdPx && absY < thresholdPx) return OrbSwipeDir::Tap;
-    if (absX >= absY) return (dx < 0) ? OrbSwipeDir::Left : OrbSwipeDir::Right;
-    return (dy < 0) ? OrbSwipeDir::Up : OrbSwipeDir::Down;
+    const int32_t dx = static_cast<int32_t>(endX) - static_cast<int32_t>(startX);
+    const int32_t dy = static_cast<int32_t>(endY) - static_cast<int32_t>(startY);
+    const int32_t absX = (dx < 0) ? -dx : dx;
+    const int32_t absY = (dy < 0) ? -dy : dy;
+    if (absX >= thresholdPx && absX * 10 >= absY * 13) {
+        return (dx < 0) ? OrbSwipeDir::Left : OrbSwipeDir::Right;
+    }
+    if (absY >= thresholdPx && absY * 10 >= absX * 13) {
+        return (dy < 0) ? OrbSwipeDir::Up : OrbSwipeDir::Down;
+    }
+    return OrbSwipeDir::Tap;
 }
 
 size_t computeOrbCardButtonRects(uint8_t buttonCount, int16_t areaY, int16_t areaH,
@@ -134,7 +138,7 @@ size_t computeOrbCardButtonRects(uint8_t buttonCount, int16_t areaY, int16_t are
     constexpr int16_t kGap = 8;
 
     if (n <= 3u) {
-        const int16_t btnH = (areaH > 44) ? 42 : static_cast<int16_t>(areaH - 2);
+        const int16_t btnH = (areaH > 58) ? 58 : static_cast<int16_t>(areaH - 2);
         const int16_t y = static_cast<int16_t>(areaY + (areaH - btnH) / 2);
         const int16_t chordTop = chordWidthAtY(y, ORB_SAFE_RADIUS);
         const int16_t chordBot = chordWidthAtY(static_cast<int16_t>(y + btnH), ORB_SAFE_RADIUS);

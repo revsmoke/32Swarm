@@ -203,6 +203,7 @@ export function initOrbPanel() {
     void postJson("/api/orb/action", {
       surfaceId: current.activeSurface?.surfaceId || "orb_core",
       actionId: hit.actionId,
+      ...(hit.payload ? { payload: hit.payload } : {}),
     })
       .then(() => setFeedback(`Orb preview tapped ${hit.actionId}`, "ok"))
       .catch((err) => setFeedback(err.message, "err"));

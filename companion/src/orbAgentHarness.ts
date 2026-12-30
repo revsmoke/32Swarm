@@ -435,6 +435,11 @@ export class OrbAgentHarness {
       this.addCommentary("Alert acknowledged from Swarm Orb."); this.triggerChime("ack");
     } else if (event.actionId === "speak") {
       if (!this.muted && this.voiceEnabled) await this.speak(this.summarizeSwarm(), "chime").catch(() => {});
+    } else if (event.actionId === "chime") {
+      const kind = typeof event.payload?.text === "string" && event.payload.text.trim()
+        ? (event.payload.text.trim() as CydChimeKind)
+        : "done";
+      this.triggerChime(kind);
     } else if (event.actionId === "mute") { this.muted = !this.muted; this.bump(); }
 
     return { ok: true, action: event, sync: this.buildSyncPayload({ mac: normMac === "HUD" ? undefined : normMac }) };
