@@ -33,6 +33,7 @@ function notifyMacPing(ev: LoraEventRecord): void {
 }
 
 const knownSuperMacs = new Set<string>();
+let excludedMacsFn: () => string[] = () => [];
 
 const transport = useMock
   ? new MockSwarmTransport()
@@ -42,6 +43,7 @@ const transport = useMock
       preferredMac: () =>
         process.env.CONDUCTOR_MAC?.trim() || networkAdmin.getPreferredConductorMac() || undefined,
       fallbackSuperMacs: () => Array.from(knownSuperMacs),
+      excludedMacs: () => excludedMacsFn(),
     });
 
 const server = createCompanionServer({
@@ -54,6 +56,7 @@ const server = createCompanionServer({
   logger: console.log,
   onRemotePing: notifyMacPing,
 });
+excludedMacsFn = () => server.getExcludedConductorMacs();
 
 transport.onMessage((msg) => {
   if (msg.type === "super_seen") knownSuperMacs.add(msg.mac);

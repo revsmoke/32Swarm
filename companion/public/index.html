@@ -180,6 +180,70 @@
         </div>
       </section>
 
+      <section id="orb-panel" class="panel orb-panel" aria-label='32Swarm Orb 1.75" AMOLED Companion'>
+        <div class="panel-header">
+          <div class="panel-title-group">
+            <h2>32Swarm Orb (1.75&quot; Round AMOLED)</h2>
+            <span id="orb-status-badge" class="role-badge">STANDBY (OFFLINE)</span>
+          </div>
+          <div class="orb-telemetry-pills">
+            <span id="orb-battery-pill" class="orb-pill mono-meta">BAT --</span>
+            <span id="orb-link-pill" class="orb-pill mono-meta">ESP-NOW</span>
+            <span id="orb-power-pill" class="orb-pill mono-meta">ACTIVE</span>
+          </div>
+        </div>
+        <div class="orb-grid">
+          <div class="orb-preview-col">
+            <div class="orb-bezel">
+              <canvas id="orb-canvas" class="orb-canvas" width="466" height="466" aria-label="466 by 466 circular AMOLED Swarm Orb live preview"></canvas>
+            </div>
+            <div id="orb-touch-actions" class="cyd-touch-actions" role="group" aria-label="Swarm Orb touch actions"></div>
+            <ul id="orb-commentary" class="cyd-commentary"></ul>
+          </div>
+          <div class="orb-controls-col">
+            <div id="orb-view-row" class="cyd-studio-row" role="group" aria-label="Orb Views">
+              <span class="group-label">View</span>
+              <button type="button" class="btn btn-primary btn-sm" data-orb-view="orb" aria-pressed="true">Orb</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-orb-view="swarm" aria-pressed="false">Swarm</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-orb-view="watch" aria-pressed="false">Watch</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-orb-view="deck" aria-pressed="false">Deck</button>
+              <button id="orb-brief-btn" type="button" class="btn btn-sm">Brief Me</button>
+              <button id="orb-chime-btn" type="button" class="btn btn-sm">Chime</button>
+              <button id="orb-clear-a2ui-btn" type="button" class="btn btn-ghost btn-sm">Clear Override</button>
+            </div>
+            <form id="orb-speak-form" class="cyd-speak-form" autocomplete="off">
+              <input id="orb-speak-input" class="meta-input cyd-speak-input" maxlength="140" placeholder="Speak aloud on Swarm Orb ES8311 speaker…" aria-label="Orb Speak Aloud Text" />
+              <button id="orb-speak-btn" type="submit" class="btn btn-primary btn-sm">Speak Aloud</button>
+            </form>
+            <div class="orb-slider-row">
+              <label for="orb-brightness-slider" class="group-label">Brightness</label>
+              <input id="orb-brightness-slider" class="orb-range-input" type="range" min="25" max="100" step="5" value="85" aria-valuetext="85% brightness" />
+              <span id="orb-brightness-val" class="mono-meta orb-slider-val">85%</span>
+            </div>
+            <div id="orb-preset-row" class="cyd-studio-row" role="group" aria-label="Orb A2UI Presets">
+              <span class="group-label">Presets</span>
+              <button type="button" class="btn btn-ghost btn-sm" data-orb-preset="swarm_telemetry">Telemetry</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-orb-preset="deploy_gate">Deploy Gate</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-orb-preset="build_radar">Build Radar</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-orb-preset="agent_approval">Approval</button>
+              <label class="orb-both-toggle mono-meta" for="orb-target-both">
+                <input id="orb-target-both" type="checkbox" />
+                <span>Both (CYD+Orb)</span>
+              </label>
+            </div>
+            <div id="orb-theme-row" class="cyd-studio-row" role="group" aria-label="Orb Display Theme">
+              <span class="group-label">Theme</span>
+              <button type="button" class="btn btn-primary btn-sm" data-orb-theme="console" aria-pressed="true">Console</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-orb-theme="amber" aria-pressed="false">Amber</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-orb-theme="phosphor" aria-pressed="false">Phosphor</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-orb-theme="daylight" aria-pressed="false">Daylight</button>
+            </div>
+            <div id="orb-health-meta" class="mono-meta cyd-health-meta" hidden></div>
+            <div id="orb-feedback" class="net-feedback mono-meta" role="status" aria-live="polite" hidden></div>
+          </div>
+        </div>
+      </section>
+
       <section class="virtual-section" aria-label="Virtual Agent Faces">
         <div class="section-header">
           <div class="panel-title-group">
@@ -247,6 +311,7 @@
             <option value="esp32c3_oled" selected>0.42&quot; ESP32-C3 Swarm Face</option>
             <option value="heltec_v4_super">Heltec V4.3 Super-Node</option>
             <option value="cyd_28_commander">2.8&quot; CYD Color Touch Commander</option>
+            <option value="orb_amoled_175">1.75&quot; Round AMOLED Swarm Orb (GPS)</option>
           </select>
           <button id="flash-start-btn" type="submit" class="btn btn-primary btn-sm">Flash Firmware</button>
         </form>

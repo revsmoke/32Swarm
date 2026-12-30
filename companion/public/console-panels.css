@@ -301,6 +301,82 @@
 .cyd-wifi-hint[hidden] { display: none; }
 .cyd-wifi-hint-text { margin: 0; font-size: 12px; line-height: 1.45; color: #cbd5e1; flex: 1 1 240px; }
 .cyd-wifi-hint a.btn { text-decoration: none; flex-shrink: 0; }
+
+/* 32Swarm Orb 1.75" Circular AMOLED Console Bay */
+.orb-panel { margin-bottom: 28px; display: flex; flex-direction: column; gap: 14px; }
+.orb-telemetry-pills { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.orb-pill {
+  font-size: 12px; padding: 3px 9px; border-radius: 999px;
+  background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(148, 163, 184, 0.24); color: #cbd5e1;
+}
+.orb-pill.live { border-color: rgba(52, 211, 153, 0.5); color: #a7f3d0; }
+.orb-pill.warn { border-color: rgba(251, 113, 133, 0.55); color: #fecaca; }
+.orb-grid { display: grid; grid-template-columns: minmax(0, 246px) minmax(0, 1fr); gap: 22px; align-items: start; }
+.orb-preview-col { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; }
+.orb-controls-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.orb-bezel {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 226px; height: 226px; padding: 8px; border-radius: 50%;
+  background: linear-gradient(145deg, #273142 0%, #0b0f17 55%, #1d2636 100%);
+  border: 1px solid rgba(148, 163, 184, 0.34);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.9), 0 12px 24px -12px rgba(0, 0, 0, 0.85);
+}
+.orb-canvas { width: 210px; height: 210px; border-radius: 50%; display: block; cursor: pointer; }
+.orb-slider-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.orb-slider-val { min-width: 38px; text-align: right; color: #e2e8f0; }
+.orb-range-input {
+  --slider-track-size: 6px;
+  --slider-thumb-size: 16px;
+  --slider-track-radius: 999px;
+  --slider-thumb-radius: 50%;
+  --slider-track-color: #334155;
+  --slider-fill-color: #38bdf8;
+  --slider-thumb-color: #f8fafc;
+  --attr-min: 25;
+  --attr-max: 100;
+  --control-value: 85;
+  --slider-progress: calc(progress(var(--control-value), var(--attr-min), var(--attr-max)) * 100%);
+  appearance: none;
+  flex: 1 1 150px;
+  max-width: 240px;
+  block-size: 32px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+@supports not (opacity: progress(1, 0, 100)) {
+  .orb-range-input {
+    --slider-progress: calc((var(--control-value) - var(--attr-min)) / (var(--attr-max) - var(--attr-min)) * 100%);
+  }
+}
+.orb-range-input::-webkit-slider-runnable-track {
+  block-size: var(--slider-track-size); border: 0; border-radius: var(--slider-track-radius);
+  background: linear-gradient(to right, var(--slider-fill-color) var(--slider-progress), var(--slider-track-color) var(--slider-progress));
+}
+.orb-range-input::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  inline-size: var(--slider-thumb-size); block-size: var(--slider-thumb-size);
+  margin-block-start: calc((var(--slider-track-size) - var(--slider-thumb-size)) / 2);
+  border: 2px solid var(--slider-fill-color); border-radius: var(--slider-thumb-radius); background: var(--slider-thumb-color);
+}
+.orb-range-input::-moz-range-track {
+  block-size: var(--slider-track-size); border: 0; border-radius: var(--slider-track-radius); background: var(--slider-track-color);
+}
+.orb-range-input::-moz-range-progress {
+  block-size: var(--slider-track-size); border-radius: var(--slider-track-radius); background: var(--slider-fill-color);
+}
+.orb-range-input::-moz-range-thumb {
+  inline-size: var(--slider-thumb-size); block-size: var(--slider-thumb-size);
+  border: 2px solid var(--slider-fill-color); border-radius: var(--slider-thumb-radius); background: var(--slider-thumb-color);
+}
+.orb-range-input:focus-visible { outline: 2px solid var(--slider-fill-color); outline-offset: 4px; }
+.orb-both-toggle {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px;
+  font-size: 12px; color: #cbd5e1; cursor: pointer; user-select: none; color-scheme: dark;
+}
+.orb-both-toggle input[type="checkbox"] { accent-color: #38bdf8; width: 15px; height: 15px; margin: 0; cursor: pointer; }
 .network-panel { scroll-margin-top: 16px; }
 
 /* Responsive Layout & Reduced Motion */
@@ -325,7 +401,7 @@
   .mcp-add-form #mcp-srv-name, .mcp-add-form .mcp-transport-sel { width: 100%; flex: 1 1 100%; }
   .flash-form .flash-port-sel, .flash-form .flash-env-sel { width: 100%; flex: 1 1 100%; }
   .roster-add-form .roster-add-kind { width: 100%; flex: 1 1 100%; }
-  .board-grid, .super-strip, .cyd-grid { grid-template-columns: 1fr; }
+  .board-grid, .super-strip, .cyd-grid, .orb-grid { grid-template-columns: 1fr; }
   .cyd-canvas { width: 100%; height: auto; }
 }
 @media (max-width: 420px) {

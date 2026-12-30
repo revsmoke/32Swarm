@@ -169,6 +169,17 @@ export function registerSwarmResourcesAndPrompts(
     }),
   );
 
+  server.registerResource(
+    "orb-status",
+    "swarm://orb/status",
+    { title: '32Swarm Orb 1.75" AMOLED Status, Battery & A2UI Surface', mimeType: "application/json" },
+    async (uri) => ({
+      contents: [
+        { uri: uri.href, mimeType: "application/json", text: JSON.stringify(deps.orb.getStatus(), null, 2) },
+      ],
+    }),
+  );
+
   // 3 Prompts
   server.registerPrompt(
     "setup_new_board",

@@ -6,6 +6,7 @@ import { initMicroMessageBar } from "./message-bar.js";
 import { initQuestionBanner } from "./question-bar.js";
 import { initRosterPanel } from "./roster-panel.js";
 import { initCydPanel } from "./cyd-panel.js";
+import { initOrbPanel } from "./orb-panel.js";
 import { initMcpPanel } from "./mcp-panel.js";
 import {
   initSnippetPanel,
@@ -371,6 +372,7 @@ function applySnapshot(snap) {
   questionBanner.sync(state.activeQuestion);
   rosterPanel.sync(state.removedNodes);
   cydPanel.sync(snap.cyd);
+  orbPanel.sync(snap.orb);
 }
 
 function connectWebSocket() {
@@ -421,6 +423,7 @@ function animateLoop(nowMs) {
     const wallNow = Date.now();
     questionBanner.tick(wallNow);
     cydPanel.draw(wallNow);
+    orbPanel.draw(wallNow);
     for (const board of state.boards) {
       const node = cardNodes.get(board.mac);
       if (!node || !node.ctx) continue;
@@ -483,12 +486,7 @@ const messageBar = initMicroMessageBar();
 const questionBanner = initQuestionBanner();
 const rosterPanel = initRosterPanel();
 const cydPanel = initCydPanel();
-
+const orbPanel = initOrbPanel();
 connectWebSocket();
-fetch("/api/boards")
-  .then((r) => (r.ok ? r.json() : null))
-  .then((snap) => {
-    if (snap) applySnapshot(snap);
-  })
-  .catch(() => {});
+fetch("/api/boards").then((r) => (r.ok ? r.json() : null)).then((snap) => { if (snap) applySnapshot(snap); }).catch(() => {});
 requestAnimationFrame(animateLoop);

@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { SwarmDemoController } from "../demo.js";
 import type { CydAgentHarness } from "../cydAgentHarness.js";
 import type { NetworkAdminService } from "../networkAdmin.js";
+import type { OrbAgentHarness } from "../orbAgentHarness.js";
 import { SWARM_MOODS } from "../protocol.js";
 import type { QuestionManager } from "../questionManager.js";
 import type { Transport } from "../serialBridge.js";
@@ -11,6 +12,7 @@ import type { SuperBoardSyncTracker } from "../superBoardSync.js";
 import type { SwarmRosterService } from "../swarmRoster.js";
 import { collectSystemDiagnostics } from "./diagnostics.js";
 import { registerSwarmCydTools } from "./swarmMcpCyd.js";
+import { registerSwarmOrbTools } from "./swarmMcpOrb.js";
 import { registerSwarmQuestionTools } from "./swarmMcpQuestions.js";
 import { registerSwarmResourcesAndPrompts } from "./swarmMcpResources.js";
 import { registerSwarmRosterTools } from "./swarmMcpRoster.js";
@@ -23,6 +25,7 @@ export interface SwarmMcpDeps {
   questions: QuestionManager;
   roster: SwarmRosterService;
   cyd: CydAgentHarness;
+  orb: OrbAgentHarness;
   superSync: SuperBoardSyncTracker;
   nextTick: () => number;
   repoRoot: string;
@@ -422,6 +425,7 @@ export function createSwarmMcpServer(deps: SwarmMcpDeps): McpServer {
   registerSwarmQuestionTools(server, deps);
   registerSwarmRosterTools(server, deps);
   registerSwarmCydTools(server, deps);
+  registerSwarmOrbTools(server, deps);
   registerSwarmResourcesAndPrompts(server, deps, getStatusPayload);
   return server;
 }

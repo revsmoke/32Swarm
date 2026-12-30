@@ -11,6 +11,7 @@ export interface FlashRouteContext {
   networkAdmin: NetworkAdminService;
   transport: Transport;
   store: SwarmStore;
+  getKnownDeviceMacs?: () => { orbMac?: string; cydMac?: string };
   onFlashSucceeded?: (info: { mac: string; env: FlashTargetEnv; port: string }) => void;
   logger?: (line: string) => void;
 }
@@ -65,6 +66,7 @@ export async function handleFlashRoute(
       rawBoards,
       ctx.store.getBoards(),
       ctx.store.getSuperNodes(),
+      ctx.getKnownDeviceMacs?.(),
     );
 
     const result = ctx.flasher.startFlash({

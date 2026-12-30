@@ -21,6 +21,7 @@ export interface ResolveConductorPortOptions {
   explicitPort?: string;
   preferredMac?: string;
   fallbackSuperMacs?: string[];
+  excludedMacs?: readonly string[];
   listPorts?: () => Promise<SerialPortInfoLike[]>;
 }
 
@@ -113,7 +114,12 @@ export async function resolveConductorPort(
     };
   }
 
-  const boards = await listEspressifUsbPorts(options.listPorts);
+  const rawBoards = await listEspressifUsbPorts(options.listPorts);
+  const excluded = (options.excludedMacs ?? []).map((m) => m.trim()).filter(Boolean);
+  const boards =
+    excluded.length > 0
+      ? rawBoards.filter((b) => !excluded.some((m) => matchesMacSerial(b.serialNumber, m)))
+      : rawBoards;
   if (boards.length === 0) return null;
 
   const prefRaw = options.preferredMac?.trim() ?? "";

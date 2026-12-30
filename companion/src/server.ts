@@ -5,11 +5,9 @@ import { WebSocket, WebSocketServer } from "ws";
 import { translateAntigravityHookPayload } from "./antigravityHooks.js";
 import { BoardFlasherService } from "./boardFlasher.js";
 import { handleBoardRoute } from "./boardRoutes.js";
-import { handleFlashRoute } from "./flashRoutes.js";
 import { translateClaudeHookPayload } from "./claudeHooks.js";
 import { translateCodexHookPayload } from "./codexHooks.js";
 import { CydAgentHarness } from "./cydAgentHarness.js";
-import { handleCydRoute } from "./cydRoutes.js";
 import { CydTtsAudioEngine } from "./cydTtsAudio.js";
 import { SwarmDemoController } from "./demo.js";
 import {
@@ -20,16 +18,17 @@ import {
   serveStatic,
 } from "./httpUtils.js";
 import { McpClientManager } from "./mcp/mcpClientManager.js";
-import { handleMcpClientRoute } from "./mcp/mcpClientRoutes.js";
-import { handleMcpRoute } from "./mcp/mcpRoutes.js";
-import { isSwarmMood, type ActivityEvent, type DaemonCommand, type LoraEventRecord } from "./protocol.js";
 import { NetworkAdminService } from "./networkAdmin.js";
-import { handleNetworkRoute } from "./networkRoutes.js";
+import { OrbAgentHarness } from "./orbAgentHarness.js";
+import { isSwarmMood, type ActivityEvent, type DaemonCommand, type LoraEventRecord } from "./protocol.js";
 import { QuestionManager } from "./questionManager.js";
-import { handleQuestionRoute } from "./questionRoutes.js";
-import { handleRemoteRoute } from "./remoteRoutes.js";
-import { handlePostFlashAutoEnroll, handleRosterRoute } from "./rosterRoutes.js";
 import type { Transport, TransportStatus } from "./serialBridge.js";
+import {
+  buildServerSnapshot,
+  dispatchDeviceRoutes,
+  getExcludedConductorMacs,
+  type DeviceServicesContext,
+} from "./serverDevices.js";
 import { SwarmStore } from "./store.js";
 import { SuperBoardSyncTracker } from "./superBoardSync.js";
 import { SwarmRosterService } from "./swarmRoster.js";
@@ -58,6 +57,7 @@ export interface CompanionServerOptions {
 export interface CompanionServer {
   readonly store: SwarmStore;
   readonly demo: SwarmDemoController;
+  getExcludedConductorMacs(): string[];
   start(): Promise<{ host: string; port: number; url: string }>;
   close(): Promise<void>;
 }
@@ -121,20 +121,6 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
   const wss = new WebSocketServer({ noServer: true });
   const clients = new Set<WebSocket>();
 
-  const buildSnapshot = () => ({
-    boards: store.getBoards(),
-    virtualSessions: store.getVirtualSessions(),
-    superNodes: store.getSuperNodes(),
-    removedNodes: roster.getRemovedNodes(),
-    preferredConductorMac: networkAdmin.getPreferredConductorMac(),
-    activeQuestion: questions.getActiveQuestion(),
-    questions: questions.listQuestions(),
-    cyd: cyd.getStatus(),
-    events: store.getEvents(),
-    demoRunning: demo.isRunning(),
-    transport: transport.status(),
-  });
-
   const safeSendWs = (ws: WebSocket, encoded: string): void => {
     if (ws.readyState !== WebSocket.OPEN) return;
     try {
@@ -148,10 +134,6 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
   const broadcastWs = (payload: unknown): void => {
     const encoded = JSON.stringify(payload);
     for (const ws of clients) safeSendWs(ws, encoded);
-  };
-
-  const broadcastSnapshot = (): void => {
-    broadcastWs({ type: "snapshot", ...buildSnapshot() });
   };
 
   const broadcastEvent = (event: ActivityEvent): void => {
@@ -170,6 +152,26 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
     setDemoRunning: (run) => { if (run) demo.start(); else demo.stop(); },
     ...(logger ? { logger } : {}),
   });
+  const orb = new OrbAgentHarness({
+    store, questions, roster, tts: cydTts, dispatch: dispatchCommand,
+    ...(logger ? { logger } : {}),
+  });
+
+  const deviceCtx: DeviceServicesContext = {
+    store, demo, transport, commandTransport, networkAdmin, mcpClients, boardFlasher,
+    roster, questions, cyd, orb, superSync, wifiCommandQueue, postFlashTimers,
+    repoRoot, getBoundPort: () => boundPort, allowLan,
+    ...(options.logDir ? { logDir: options.logDir } : {}),
+    ...(logger ? { logger } : {}),
+    ...(options.onRemotePing ? { onRemotePing: options.onRemotePing } : {}),
+    dispatchCommand, nextTick: () => ++remoteTick,
+    broadcastSnapshot: () => broadcastSnapshot(),
+  };
+
+  const buildSnapshot = () => buildServerSnapshot(deviceCtx);
+  const broadcastSnapshot = (): void => {
+    broadcastWs({ type: "snapshot", ...buildSnapshot() });
+  };
 
   const unsubTransport = transport.onMessage((msg) => {
     if (msg.type === "wifi_ap") { networkAdmin.recordWifiAp(msg); return; }
@@ -209,6 +211,7 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
   const unsubQuestions = questions.subscribe(() => broadcastSnapshot());
   const unsubRoster = roster.subscribe(() => broadcastSnapshot());
   const unsubCyd = cyd.subscribe(() => broadcastSnapshot());
+  const unsubOrb = orb.subscribe(() => broadcastSnapshot());
   const unsubStore = store.subscribe((ev) => {
     if (ev.kind === "event" && ev.activityEvent) {
       logger?.(formatActivityLog(ev.activityEvent));
@@ -244,36 +247,7 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
         return;
       }
 
-      const rosterCtx = { store, roster, questions, superSync, dispatch: dispatchCommand, nextTick: () => ++remoteTick, logger };
-      if (await handleMcpRoute(method, pathname, req, res, { store, demo, transport: commandTransport, networkAdmin, questions, roster, cyd, superSync, nextTick: () => ++remoteTick, repoRoot, port: boundPort, allowLan, ...(options.logDir ? { logDir: options.logDir } : {}), logger })) return;
-      if (await handleCydRoute(method, pathname, req, res, { cyd, authToken: networkAdmin.getActiveAuthToken() || undefined })) return;
-      if (await handleQuestionRoute(method, pathname, req, res, { store, questions, dispatch: dispatchCommand })) return;
-      if (await handleRosterRoute(method, pathname, req, res, rosterCtx)) return;
-      if (await handleMcpClientRoute(method, pathname, req, res, { mcpClients, store, transport: commandTransport, logger })) return;
-      if (await handleFlashRoute(method, pathname, req, res, { flasher: boardFlasher, networkAdmin, transport: commandTransport, store, onFlashSucceeded: (info) => handlePostFlashAutoEnroll(rosterCtx, info, postFlashTimers), logger })) return;
-      if (await handleNetworkRoute(method, pathname, req, res, { networkAdmin, transport: commandTransport, store, port: boundPort, allowLan, logger })) return;
-
-      if (
-        await handleRemoteRoute(method, pathname, req, res, {
-          store,
-          questions,
-          roster,
-          authToken: networkAdmin.getActiveAuthToken() || undefined,
-          sendCommand: dispatchCommand,
-          onRemotePing: options.onRemotePing,
-          nextTick: () => ++remoteTick,
-          getPreferredConductorMac: () => networkAdmin.getPreferredConductorMac(),
-          setPreferredConductorMac: (mac) => networkAdmin.setPreferredConductorMac(mac),
-          recheckPreferredNow: () => transport.recheckPreferredNow?.(),
-          onPrimaryChanged: (mac) => {
-            logger?.(`[32swarm] [transport] Primary SUPER-CND set to ${mac}`);
-            broadcastSnapshot();
-          },
-          isUsbConnectedToPreferred: () => Boolean(transport.isUsbConnectedToPreferred?.()),
-          yieldToWifiConductor: (mac) => transport.yieldToWifiConductor?.(mac),
-          drainWifiCommands: () => wifiCommandQueue.drain(),
-        })
-      ) {
+      if (await dispatchDeviceRoutes(method, pathname, req, res, deviceCtx)) {
         return;
       }
 
@@ -370,26 +344,17 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
         if (demo.isRunning()) demo.stop();
         if (result.virtual) {
           store.recordActivityEvent({
-            kind: "hook",
-            mac: "VIRTUAL",
-            slot: 0,
-            label: result.session.label,
-            hookEvent: displayHookEvent,
-            mood: result.session.mood,
-            subtext: result.session.subtext,
-            sessionId: result.session.sessionId,
+            kind: "hook", mac: "VIRTUAL", slot: 0, label: result.session.label,
+            hookEvent: displayHookEvent, mood: result.session.mood,
+            subtext: result.session.subtext, sessionId: result.session.sessionId,
           });
           sendJson(req, res, 200, { ok: true, virtual: true, session: result.session });
           return;
         }
         store.recordActivityEvent({
-          kind: "hook",
-          mac: result.board.mac,
-          slot: result.board.slot,
-          label: result.board.label || translated.agent,
-          hookEvent: displayHookEvent,
-          mood: result.board.mood,
-          subtext: result.board.subtext,
+          kind: "hook", mac: result.board.mac, slot: result.board.slot,
+          label: result.board.label || translated.agent, hookEvent: displayHookEvent,
+          mood: result.board.mood, subtext: result.board.subtext,
           ...(translated.sessionId ? { sessionId: translated.sessionId } : {}),
         });
         dispatchCommand(result.command);
@@ -397,56 +362,31 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
         return;
       }
 
-      if (
-        await handleBoardRoute(method, pathname, req, res, {
-          store,
-          demo,
-          transport: commandTransport,
-          logger,
-        })
-      ) {
-        return;
-      }
-
-      if (method === "GET" && !pathname.startsWith("/api/")) {
-        await serveStatic(publicDir, pathname, res);
-        return;
-      }
-
+      if (await handleBoardRoute(method, pathname, req, res, { store, demo, transport: commandTransport, logger })) return;
+      if (method === "GET" && !pathname.startsWith("/api/")) { await serveStatic(publicDir, pathname, res); return; }
       sendJson(req, res, 404, { error: "Not found" });
     } catch (err) {
-      sendJson(req, res, 500, {
-        error: err instanceof Error ? err.message : "Internal server error",
-      });
+      sendJson(req, res, 500, { error: err instanceof Error ? err.message : "Internal server error" });
     }
   });
 
   httpServer.on("upgrade", (req, socket, head) => {
     const parsedUrl = new URL(req.url ?? "/", `http://${host}`);
-    if (parsedUrl.pathname !== "/ws") {
-      socket.destroy();
-      return;
-    }
-    wss.handleUpgrade(req, socket, head, (ws) => {
-      wss.emit("connection", ws, req);
-    });
+    if (parsedUrl.pathname !== "/ws") { socket.destroy(); return; }
+    wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
   });
 
   wss.on("connection", (ws) => {
     clients.add(ws);
-    ws.on("error", () => {
-      clients.delete(ws);
-      ws.terminate();
-    });
-    ws.on("close", () => {
-      clients.delete(ws);
-    });
+    ws.on("error", () => { clients.delete(ws); ws.terminate(); });
+    ws.on("close", () => { clients.delete(ws); });
     safeSendWs(ws, JSON.stringify({ type: "snapshot", ...buildSnapshot() }));
   });
 
   return {
     store,
     demo,
+    getExcludedConductorMacs: () => getExcludedConductorMacs(deviceCtx),
     async start() {
       await new Promise<void>((resolveListen, rejectListen) => {
         httpServer.once("error", rejectListen);
@@ -474,8 +414,10 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
       unsubQuestions();
       unsubRoster();
       unsubCyd();
+      unsubOrb();
       unsubStore();
       cyd.dispose();
+      orb.dispose();
       questions.dispose();
       for (const ws of clients) ws.terminate();
       clients.clear();

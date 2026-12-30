@@ -16,6 +16,7 @@ export interface NetworkRouteContext {
   store: SwarmStore;
   port: number;
   allowLan: boolean;
+  getKnownDeviceMacs?: () => { orbMac?: string; cydMac?: string };
   logger?: (line: string) => void;
 }
 
@@ -69,13 +70,22 @@ export function enrichUsbBoards(
   usbBoards: UsbBoardPort[],
   boards: readonly BoardRecord[],
   superNodes: readonly SuperNodeRecord[],
+  knownDevices?: { orbMac?: string; cydMac?: string },
 ): UsbBoardPort[] {
   const superByMac = new Map(superNodes.map((n) => [n.mac, n]));
   const boardByMac = new Map(boards.map((b) => [b.mac, b]));
+  const knownOrb = normalizeMac(knownDevices?.orbMac);
+  const knownCyd = normalizeMac(knownDevices?.cydMac);
   return usbBoards.map((u) => {
     const mac = serialNumberToMac(u.serialNumber);
     const shortUsb = u.path.replace(/^\/dev\/(?:cu|tty)\./, "");
     if (mac) {
+      if (knownOrb && mac === knownOrb) {
+        return { ...u, mac, displayName: `SWARM ORB · ${mac.slice(-5)}`, boardKind: "orb" as const };
+      }
+      if (knownCyd && mac === knownCyd) {
+        return { ...u, mac, displayName: `CYD CMD · ${mac.slice(-5)}`, boardKind: "cyd" as const };
+      }
       const sup = superByMac.get(mac);
       if (sup) {
         const roleLabel = sup.role === "super_conductor" ? "SUPER-CND" : "SUPER-SAT";
@@ -135,6 +145,7 @@ export async function handleNetworkRoute(
       rawUsbBoards,
       ctx.store.getBoards(),
       ctx.store.getSuperNodes(),
+      ctx.getKnownDeviceMacs?.(),
     );
     sendJson(req, res, 200, {
       config: ctx.networkAdmin.toPublicConfig(),

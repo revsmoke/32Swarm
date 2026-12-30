@@ -349,8 +349,8 @@ MCP_CHECK=$(playwright-cli -s="$SESSION" eval "() => ({
 })")
 echo "$MCP_CHECK"
 echo "$MCP_CHECK" | grep -q '/mcp'
-echo "$MCP_CHECK" | grep -q 'CONNECTED (19 tools)'
-echo "$MCP_CHECK" | grep -q '"toolCount": 19'
+echo "$MCP_CHECK" | grep -q 'CONNECTED (23 tools)'
+echo "$MCP_CHECK" | grep -q '"toolCount": 23'
 
 echo "[hud-e2e] Verifying Phase 19 remote Wi-Fi C3 card & teal WI-FI badge (using auto-generated Bearer token)..."
 AUTO_TOKEN=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).token || "")' "$TEMP_NET_CFG")
@@ -430,35 +430,20 @@ QA_DONE=$(playwright-cli -s="$SESSION" eval "() => ({
   feed: document.getElementById('event-feed')?.textContent?.trim()
 })")
 echo "$QA_DONE"
-echo "$QA_DONE" | grep -q '"bannerHidden": true'
-echo "$QA_DONE" | grep -q 'Q&A'
-echo "$QA_DONE" | grep -q 'Deploy v2.4?'
-echo "$QA_DONE" | grep -q 'Yes (via Mission Control HUD)'
+echo "$QA_DONE" | grep -q '"bannerHidden": true' && echo "$QA_DONE" | grep -q 'Q&A'
+echo "$QA_DONE" | grep -q 'Deploy v2.4?' && echo "$QA_DONE" | grep -q 'Yes (via Mission Control HUD)'
 
 echo "[hud-e2e] Verifying Phase 24 Dynamic Swarm Roster (Remove Face -> Removed Nodes -> Restore)..."
 ROSTER_BEFORE=$(playwright-cli -s="$SESSION" eval "() => document.querySelectorAll('.board-card').length")
-playwright-cli -s="$SESSION" eval "() => {
-  const btn = Array.from(document.querySelectorAll('.board-card [data-action=\"remove\"]')).find(b => !b.hidden);
-  btn?.click();
-}" >/dev/null
+playwright-cli -s="$SESSION" eval "() => { Array.from(document.querySelectorAll('.board-card [data-action=\"remove\"]')).find(b => !b.hidden)?.click(); }" >/dev/null
 sleep 0.45
-ROSTER_REMOVED=$(playwright-cli -s="$SESSION" eval "() => ({
-  cards: document.querySelectorAll('.board-card').length,
-  removedVisible: !document.getElementById('roster-removed-wrap')?.hidden,
-  removedRows: document.querySelectorAll('#roster-removed-list .roster-removed-row').length
-})")
+ROSTER_REMOVED=$(playwright-cli -s="$SESSION" eval "() => ({ cards: document.querySelectorAll('.board-card').length, removedVisible: !document.getElementById('roster-removed-wrap')?.hidden, removedRows: document.querySelectorAll('#roster-removed-list .roster-removed-row').length })")
 echo "$ROSTER_REMOVED"
-echo "$ROSTER_REMOVED" | grep -q '"removedVisible": true'
-echo "$ROSTER_REMOVED" | grep -q '"removedRows": 1'
+echo "$ROSTER_REMOVED" | grep -q '"removedVisible": true' && echo "$ROSTER_REMOVED" | grep -q '"removedRows": 1'
 
-playwright-cli -s="$SESSION" eval "() => {
-  document.querySelector('#roster-removed-list [data-action=\"restore-node\"]')?.click();
-}" >/dev/null
+playwright-cli -s="$SESSION" eval "() => { document.querySelector('#roster-removed-list [data-action=\"restore-node\"]')?.click(); }" >/dev/null
 sleep 0.45
-ROSTER_RESTORED=$(playwright-cli -s="$SESSION" eval "() => ({
-  cards: document.querySelectorAll('.board-card').length,
-  removedHidden: Boolean(document.getElementById('roster-removed-wrap')?.hidden)
-})")
+ROSTER_RESTORED=$(playwright-cli -s="$SESSION" eval "() => ({ cards: document.querySelectorAll('.board-card').length, removedHidden: Boolean(document.getElementById('roster-removed-wrap')?.hidden) })")
 echo "$ROSTER_RESTORED"
 echo "$ROSTER_RESTORED" | grep -q '"removedHidden": true'
 [[ "$(echo "$ROSTER_BEFORE" | grep -oE '^[0-9]+$')" == "$(echo "$ROSTER_RESTORED" | grep -oE '"cards": [0-9]+' | grep -oE '[0-9]+')" ]]
@@ -466,24 +451,19 @@ echo "$ROSTER_RESTORED" | grep -q '"removedHidden": true'
 echo "[hud-e2e] Verifying Phase 25/25.1 CYD Mobile Commander placement, Speak Aloud & Push A2UI Demo..."
 playwright-cli -s="$SESSION" eval "() => { document.getElementById('cyd-demo-a2ui-btn')?.click(); }" >/dev/null
 sleep 0.4
-CYD_CHECK=$(playwright-cli -s="$SESSION" eval "() => {
-  const cyd = document.getElementById('cyd-panel'), ops = document.querySelector('.ops-grid');
-  return {
-    beforeOps: Boolean(cyd && ops && (cyd.compareDocumentPosition(ops) & Node.DOCUMENT_POSITION_FOLLOWING)),
-    speakBtn: document.getElementById('cyd-speak-btn')?.textContent?.trim(),
-    jumpVisible: Boolean(document.getElementById('cyd-jump-wifi') && !document.getElementById('cyd-wifi-hint')?.hidden),
-    cydOpt: Boolean(document.querySelector('#flash-env-select option[value=\"cyd_28_commander\"]')),
-    btns: Array.from(document.querySelectorAll('#cyd-touch-actions button')).map(b => b.textContent?.trim()),
-    feedback: document.getElementById('cyd-feedback')?.textContent?.trim()
-  };
-}")
+CYD_CHECK=$(playwright-cli -s="$SESSION" eval "() => { const cyd = document.getElementById('cyd-panel'), ops = document.querySelector('.ops-grid'); return { beforeOps: Boolean(cyd && ops && (cyd.compareDocumentPosition(ops) & Node.DOCUMENT_POSITION_FOLLOWING)), speakBtn: document.getElementById('cyd-speak-btn')?.textContent?.trim(), jumpVisible: Boolean(document.getElementById('cyd-jump-wifi') && !document.getElementById('cyd-wifi-hint')?.hidden), cydOpt: Boolean(document.querySelector('#flash-env-select option[value=\"cyd_28_commander\"]')), btns: Array.from(document.querySelectorAll('#cyd-touch-actions button')).map(b => b.textContent?.trim()), feedback: document.getElementById('cyd-feedback')?.textContent?.trim() }; }")
 echo "$CYD_CHECK"
-echo "$CYD_CHECK" | grep -q '"beforeOps": true'
-echo "$CYD_CHECK" | grep -q '"speakBtn": "Speak Aloud"'
-echo "$CYD_CHECK" | grep -q '"jumpVisible": true'
-echo "$CYD_CHECK" | grep -q '"cydOpt": true'
-echo "$CYD_CHECK" | grep -q '"Ship"'
-echo "$CYD_CHECK" | grep -q 'Pushed A2UI demo surface'
+echo "$CYD_CHECK" | grep -q '"beforeOps": true' && echo "$CYD_CHECK" | grep -q '"speakBtn": "Speak Aloud"'
+echo "$CYD_CHECK" | grep -q '"jumpVisible": true' && echo "$CYD_CHECK" | grep -q '"cydOpt": true'
+echo "$CYD_CHECK" | grep -q '"Ship"' && echo "$CYD_CHECK" | grep -q 'Pushed A2UI demo surface'
+
+echo "[hud-e2e] Verifying 32Swarm Orb circular AMOLED panel, canvas & preset push..."
+playwright-cli -s="$SESSION" eval "() => { document.querySelector('#orb-preset-row [data-orb-preset=\"deploy_gate\"]')?.click(); }" >/dev/null
+sleep 0.35
+ORB_CHECK=$(playwright-cli -s="$SESSION" eval "() => { const c = document.getElementById('orb-canvas'); return { panel: Boolean(document.getElementById('orb-panel')), dims: c ? c.width + 'x' + c.height : '', orbOpt: Boolean(document.querySelector('#flash-env-select option[value=\"orb_amoled_175\"]')), fb: document.getElementById('orb-feedback')?.textContent?.trim() }; }")
+echo "$ORB_CHECK"
+echo "$ORB_CHECK" | grep -q '"panel": true' && echo "$ORB_CHECK" | grep -q '"dims": "466x466"'
+echo "$ORB_CHECK" | grep -q '"orbOpt": true' && echo "$ORB_CHECK" | grep -q 'Deploy Gate'
 
 echo "[hud-e2e] Checking browser console for errors..."
 CONSOLE_OUT=$(playwright-cli -s="$SESSION" console error)

@@ -64,7 +64,7 @@ import {
 } from "./tailscaleFunnel.js";
 export type { TailscaleFunnelResult, TailscaleStatus };
 
-export type UsbBoardKind = "super_conductor" | "super_satellite" | "board" | "usb";
+export type UsbBoardKind = "super_conductor" | "super_satellite" | "board" | "orb" | "cyd" | "usb";
 
 export interface UsbBoardPort {
   path: string;

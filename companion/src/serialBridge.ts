@@ -57,6 +57,7 @@ export interface SerialTransportOptions {
   txPaceMs?: number;
   preferredMac?: string | (() => string | undefined);
   fallbackSuperMacs?: string[] | (() => string[]);
+  excludedMacs?: string[] | (() => string[]);
   portResolver?: () => Promise<ResolvedConductorPort | string | null>;
   portFactory?: (path: string, baudRate: number) => SerialPortLike;
 }
@@ -126,10 +127,15 @@ export class SerialConductorTransport implements Transport {
               typeof options.fallbackSuperMacs === "function"
                 ? options.fallbackSuperMacs()
                 : options.fallbackSuperMacs;
+            const excludedMacs =
+              typeof options.excludedMacs === "function"
+                ? options.excludedMacs()
+                : options.excludedMacs;
             return await resolveConductorPort({
               explicitPort: "auto",
               ...(pref ? { preferredMac: pref } : {}),
               ...(fallbackSuperMacs && fallbackSuperMacs.length > 0 ? { fallbackSuperMacs } : {}),
+              ...(excludedMacs && excludedMacs.length > 0 ? { excludedMacs } : {}),
             });
           }
       : null;

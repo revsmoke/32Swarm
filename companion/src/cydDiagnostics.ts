@@ -7,6 +7,7 @@ export interface CydRebootRecord {
   prevUptimeSec: number;
   freeHeap: number;
   minFreeHeap: number;
+  psramFree: number;
   stackFree: number;
 }
 
@@ -16,6 +17,7 @@ export interface CydDiagnosticsState {
   uptimeSec: number;
   freeHeap: number;
   minFreeHeap: number;
+  psramFree: number;
   stackFree: number;
   rebootsObserved: number;
   rebootHistory: CydRebootRecord[];
@@ -27,6 +29,7 @@ export interface CydDiagnosticsSample {
   up?: number;
   heap?: number;
   minHeap?: number;
+  psram?: number;
   stack?: number;
 }
 
@@ -37,8 +40,9 @@ export function isCrashResetReason(reason: string): boolean {
   return CRASH_REASONS.has(reason.trim().toUpperCase());
 }
 
-export function formatCydRebootLog(rec: CydRebootRecord): string {
-  return `[32swarm] [cyd] REBOOT DETECTED #${rec.bootCount} reason=${rec.resetReason} prevUp=${rec.prevUptimeSec}s heap=${rec.freeHeap}B minHeap=${rec.minFreeHeap}B stack=${rec.stackFree}B`;
+export function formatCydRebootLog(rec: CydRebootRecord, tag = "cyd"): string {
+  const psramPart = rec.psramFree > 0 ? ` psram=${rec.psramFree}B` : "";
+  return `[32swarm] [${tag}] REBOOT DETECTED #${rec.bootCount} reason=${rec.resetReason} prevUp=${rec.prevUptimeSec}s heap=${rec.freeHeap}B minHeap=${rec.minFreeHeap}B${psramPart} stack=${rec.stackFree}B`;
 }
 
 function clampNonNegInt(val: number | undefined): number | undefined {
@@ -52,6 +56,7 @@ export class CydDiagnosticsTracker {
   private uptimeSec = 0;
   private freeHeap = 0;
   private minFreeHeap = 0;
+  private psramFree = 0;
   private stackFree = 0;
   private rebootsObserved = 0;
   private readonly rebootHistory: CydRebootRecord[] = [];
@@ -61,11 +66,12 @@ export class CydDiagnosticsTracker {
     const up = clampNonNegInt(sample.up);
     const heap = clampNonNegInt(sample.heap);
     const minHeap = clampNonNegInt(sample.minHeap);
+    const psram = clampNonNegInt(sample.psram);
     const stack = clampNonNegInt(sample.stack);
     const rst = typeof sample.rst === "string" ? sanitizeAscii(sample.rst.trim(), 16) : "";
 
     const hasDiag =
-      boot !== undefined || up !== undefined || heap !== undefined || minHeap !== undefined || stack !== undefined || rst !== "";
+      boot !== undefined || up !== undefined || heap !== undefined || minHeap !== undefined || psram !== undefined || stack !== undefined || rst !== "";
     if (!hasDiag) return null;
 
     const prevBoot = this.bootCount;
@@ -80,6 +86,7 @@ export class CydDiagnosticsTracker {
     if (up !== undefined) this.uptimeSec = up;
     if (heap !== undefined) this.freeHeap = heap;
     if (minHeap !== undefined) this.minFreeHeap = minHeap;
+    if (psram !== undefined) this.psramFree = psram;
     if (stack !== undefined) this.stackFree = stack;
     this.seenAny = true;
 
@@ -93,6 +100,7 @@ export class CydDiagnosticsTracker {
       prevUptimeSec,
       freeHeap: this.freeHeap,
       minFreeHeap: this.minFreeHeap,
+      psramFree: this.psramFree,
       stackFree: this.stackFree,
     };
     this.rebootHistory.unshift(record);
@@ -107,6 +115,7 @@ export class CydDiagnosticsTracker {
       uptimeSec: this.uptimeSec,
       freeHeap: this.freeHeap,
       minFreeHeap: this.minFreeHeap,
+      psramFree: this.psramFree,
       stackFree: this.stackFree,
       rebootsObserved: this.rebootsObserved,
       rebootHistory: this.rebootHistory.map((r) => ({ ...r })),
