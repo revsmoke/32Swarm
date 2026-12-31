@@ -17,6 +17,10 @@
 #include "OrbEspNowFallback.h"
 #include "OrbFaceArt.h"
 #include "OrbGeometry.h"
+#include "OrbInputActions.h"
+#include "OrbStudioLayout.h"
+#include "OrbStudioRenderer.h"
+#include "OrbStudioTypes.h"
 #include "OrbTouch.h"
 #include "OrbWifiSync.h"
 #include "SwarmProtocol.h"
@@ -37,6 +41,7 @@ OrbDisplay gDisplay;
 OrbTouch gTouch;
 OrbAudio gAudio;
 OrbA2uiRenderer gRenderer;
+OrbStudioRenderer gStudioRenderer;
 OrbWifiSync gWifi;
 OrbEspNowFallback gEspNow;
 core::OrbPowerState gPower;
@@ -45,6 +50,7 @@ core::ButtonDetector gBootBtn;
 uint8_t gSelfMac[6] = {0};
 core::A2uiSurfaceState gSurface;
 core::A2uiSurfaceState gScratchSurface;
+core::OrbStudioScreen gStudioPreviewScreen;
 core::OrbSyncExtras gSyncExtras;
 orb::OrbPmicStatus gPmicStatus{};
 orb::OrbDateTime gRtcNow{};
@@ -55,7 +61,10 @@ size_t gSerialLen = 0;
 
 bool gUsingWifi = false;
 bool gMuted = false;
-size_t gViewIdx = 0; // 0=orb, 1=swarm, 2=card, 3=watch, 4=deck
+size_t gViewIdx = 0;
+size_t gBakedScreenIdx = 0;
+bool gStudioPreviewActive = false;
+uint32_t gLoadedStudioRev = 0;
 core::A2uiTheme gCurrentTheme = core::A2uiTheme::Console;
 uint8_t gWifiFailures = 0;
 uint32_t gEspNowFallbackUntilMs = 0;
@@ -94,17 +103,12 @@ const char* resetReasonName(esp_reset_reason_t r) {
 
 OrbSyncTelemetry buildTelemetry(uint32_t nowMs) {
     OrbSyncTelemetry t;
-    t.battPct = gPmicStatus.battPct;
-    t.battMv = gPmicStatus.battMv;
-    t.charging = gPmicStatus.charging;
-    t.usbPresent = gPmicStatus.usbPresent;
+    t.battPct = gPmicStatus.battPct; t.battMv = gPmicStatus.battMv;
+    t.charging = gPmicStatus.charging; t.usbPresent = gPmicStatus.usbPresent;
     t.pwrState = core::orbPowerModeName(gPowerSnap.mode);
-    t.brightness = gDisplay.brightness();
-    t.resetReason = gResetReason;
-    t.bootCount = gBootCount;
-    t.uptimeSec = nowMs / 1000u;
-    t.freeHeap = ESP.getFreeHeap();
-    t.minFreeHeap = ESP.getMinFreeHeap();
+    t.brightness = gDisplay.brightness(); t.resetReason = gResetReason;
+    t.bootCount = gBootCount; t.uptimeSec = nowMs / 1000u;
+    t.freeHeap = ESP.getFreeHeap(); t.minFreeHeap = ESP.getMinFreeHeap();
     t.freePsram = ESP.getFreePsram();
     t.stackFree = static_cast<uint32_t>(uxTaskGetStackHighWaterMark(nullptr)) *
                   static_cast<uint32_t>(sizeof(StackType_t));
@@ -144,9 +148,26 @@ void applyWifiSync(const core::A2uiSurfaceState& next, const core::OrbSyncExtras
         const int vi = core::orbViewIndex(ex.orbView);
         if (vi >= 0) gViewIdx = static_cast<size_t>(vi);
     } else if (next.layout == core::A2uiLayout::Card) {
-        gViewIdx = 2; // Auto-foreground card view for pushed cards / questions
+        gViewIdx = 2;
     }
     maybeSyncRtc(ex.serverEpoch);
+
+    // Live Face Studio preview sync
+    if (ex.studioRev == 0u) {
+        gStudioPreviewActive = false;
+        gLoadedStudioRev = 0u;
+    } else if (ex.studioRev != gLoadedStudioRev) {
+        uint32_t fetchedRev = 0;
+        if (gWifi.fetchStudioScreen(gStudioPreviewScreen, &fetchedRev) &&
+            gStudioPreviewScreen.elementCount > 0u) {
+            gStudioPreviewActive = true;
+            gLoadedStudioRev = ex.studioRev;
+            gPower.noteActivity(nowMs);
+            Serial.printf("# ORB studio preview loaded rev=%lu els=%u\n",
+                          static_cast<unsigned long>(ex.studioRev),
+                          static_cast<unsigned>(gStudioPreviewScreen.elementCount));
+        }
+    }
 
     if (!gHasSyncedOnce) {
         gHasSyncedOnce = true;
@@ -183,6 +204,15 @@ void postAndSync(const char* actionId, const char* payload, uint32_t nowMs) {
     }
 }
 
+orbinput::OrbActionCtx makeActionCtx() {
+    return {
+        gDisplay, gAudio, gRenderer, gWifi, gEspNow, gPower, gPowerSnap,
+        gSurface, gStudioPreviewScreen, gStudioPreviewActive, gLoadedStudioRev,
+        gBakedScreenIdx, gViewIdx, gMuted, gSuppressWakeTap, gCurrentTheme,
+        gLocalRev, postAndSync, buildLocalOnboarding
+    };
+}
+
 void handleUsbLine(const char* line, uint32_t nowMs) {
     core::SuperDaemonCommand scmd;
     if (!core::parseSuperDaemonCommand(line, scmd)) return;
@@ -192,8 +222,7 @@ void handleUsbLine(const char* line, uint32_t nowMs) {
                          scmd.hasPass ? scmd.pass : nullptr,
                          scmd.hasUrl ? scmd.url : nullptr,
                          scmd.hasToken ? scmd.token : nullptr);
-        gWifiFailures = 0;
-        gEspNowFallbackUntilMs = 0;
+        gWifiFailures = 0; gEspNowFallbackUntilMs = 0;
         gUsingWifi = gWifi.isConfigured();
         if (gWifi.isConfigured()) {
             Serial.println("# Wi-Fi config saved to NVS");
@@ -226,112 +255,55 @@ void pollUsbSerial(uint32_t nowMs) {
     }
 }
 
-void handleTouchEvent(const OrbTouchEvent& ev, uint32_t nowMs) {
-    const bool wasOff = (gPowerSnap.mode != core::OrbPowerMode::Active);
-    gPower.noteActivity(nowMs);
-    if (wasOff || gSuppressWakeTap) {
-        gSuppressWakeTap = false;
-        gAudio.playTap();
-        return; // First tap wakes display cleanly without accidental button fire
-    }
-
-    if (ev.gesture == core::OrbSwipeDir::Left) {
-        gViewIdx = (gViewIdx + 1u) % core::ORB_VIEW_COUNT;
-        Serial.printf("# ORB touch gest=%u (%d,%d) hit=0:0\n",
-                      static_cast<unsigned>(ev.gesture), static_cast<int>(ev.x), static_cast<int>(ev.y));
-        gAudio.playTap();
-        postAndSync("view", core::orbViewName(gViewIdx), nowMs);
-        return;
-    }
-    if (ev.gesture == core::OrbSwipeDir::Right) {
-        gViewIdx = (gViewIdx + core::ORB_VIEW_COUNT - 1u) % core::ORB_VIEW_COUNT;
-        Serial.printf("# ORB touch gest=%u (%d,%d) hit=0:0\n",
-                      static_cast<unsigned>(ev.gesture), static_cast<int>(ev.x), static_cast<int>(ev.y));
-        gAudio.playTap();
-        postAndSync("view", core::orbViewName(gViewIdx), nowMs);
+void renderCurrentFrame(uint32_t nowMs) {
+    // 1. Highest priority: Identify overlay
+    if (gEspNow.isIdentifyActive(nowMs) || core::isIdentifySurface(gSurface)) {
+        gRenderer.renderIdentifyOverlay(gDisplay, gSelfMac, gEspNow.slot(), nowMs);
         return;
     }
 
-    const OrbHitTarget hit = gRenderer.hitTest(ev.x, ev.y);
-    Serial.printf("# ORB touch gest=%u (%d,%d) hit=%u:%d\n",
-                  static_cast<unsigned>(ev.gesture), static_cast<int>(ev.x), static_cast<int>(ev.y),
-                  static_cast<unsigned>(hit.kind), static_cast<int>(hit.index));
-    if (hit.kind == OrbHitKind::None) return;
-    if (hit.kind != OrbHitKind::DeckChime) gAudio.playTap();
+    OrbRenderContext ctx;
+    ctx.activeView = (gPowerSnap.mode == core::OrbPowerMode::DimWatch)
+        ? "watch" : core::orbViewName(gViewIdx);
+    ctx.linkBadge = currentLinkBadge(); ctx.powerMode = core::orbPowerModeName(gPowerSnap.mode);
+    ctx.usbPresent = gPmicStatus.usbPresent; ctx.charging = gPmicStatus.charging;
+    ctx.battPct = gPmicStatus.battPct; ctx.battMv = gPmicStatus.battMv;
+    ctx.brightnessPct = gDisplay.brightness(); ctx.volumePct = gAudio.speakerGain();
+    ctx.rssi = gWifi.rssi(); ctx.uptimeSec = nowMs / 1000u; ctx.bootCount = gBootCount;
+    ctx.freeHeap = ESP.getFreeHeap(); ctx.freePsram = ESP.getFreePsram(); ctx.rtc = gRtcNow;
 
-    if (hit.kind == OrbHitKind::OrbBrief) {
-        postAndSync("speak", "", nowMs);
-    } else if (hit.kind == OrbHitKind::OrbMute || hit.kind == OrbHitKind::DeckMute) {
-        gMuted = !gMuted; gAudio.setMuted(gMuted); gSurface.muted = gMuted;
-        postAndSync("mute", gMuted ? "1" : "0", nowMs);
-    } else if (hit.kind == OrbHitKind::DeckChime) {
-        gAudio.playChimeByName("done");
-    } else if (hit.kind == OrbHitKind::StackPrev) {
-        postAndSync("stack:prev", "", nowMs);
-    } else if (hit.kind == OrbHitKind::StackNext) {
-        postAndSync("stack:next", "", nowMs);
-    } else if (hit.kind == OrbHitKind::OrbNode && hit.index >= 0 &&
-               hit.index < static_cast<int8_t>(gSurface.tileCount)) {
-        char act[20];
-        std::snprintf(act, sizeof(act), "tile:%d", static_cast<int>(hit.index));
-        postAndSync(act, gSurface.tiles[hit.index].label, nowMs);
-    } else if (hit.kind == OrbHitKind::DeckBrightDown || hit.kind == OrbHitKind::DeckBrightUp) {
-        int v = static_cast<int>(gPower.userBrightness()) + ((hit.kind == OrbHitKind::DeckBrightUp) ? 15 : -15);
-        v = (v < 25) ? 25 : (v > 100 ? 100 : v);
-        gPower.setUserBrightness(static_cast<uint8_t>(v)); gDisplay.setBrightness(static_cast<uint8_t>(v));
-        char pay[8]; std::snprintf(pay, sizeof(pay), "%d", v);
-        postAndSync("brightness", pay, nowMs);
-    } else if (hit.kind == OrbHitKind::DeckVolDown || hit.kind == OrbHitKind::DeckVolUp) {
-        int v = static_cast<int>(gAudio.speakerGain()) + ((hit.kind == OrbHitKind::DeckVolUp) ? 15 : -15);
-        v = (v < 0) ? 0 : (v > 100 ? 100 : v);
-        gAudio.setSpeakerGain(static_cast<uint8_t>(v));
-        char pay[8]; std::snprintf(pay, sizeof(pay), "%d", v);
-        postAndSync("widget:speakerGain", pay, nowMs);
-    } else if (hit.kind == OrbHitKind::DeckThemeNext) {
-        static constexpr const char* kThemeNames[4] = {"console", "amber", "phosphor", "daylight"};
-        const uint8_t ti = static_cast<uint8_t>((static_cast<uint8_t>(gCurrentTheme) + 1u) % 4u);
-        gCurrentTheme = static_cast<core::A2uiTheme>(ti);
-        gSurface.theme = gCurrentTheme; orbface::saveThemeToNvs(gCurrentTheme);
-        postAndSync("theme", kThemeNames[ti], nowMs);
-    } else if (hit.kind == OrbHitKind::CardWidget && hit.index >= 0 &&
-               hit.index < static_cast<int8_t>(gSurface.widgetCount)) {
-        const auto& w = gSurface.widgets[hit.index];
-        if (!w.disabled) {
-            char act[32], pay[8];
-            std::snprintf(act, sizeof(act), "widget:%s", w.id);
-            if (w.kind == core::A2uiWidgetKind::Slider) {
-                int nv = static_cast<int>(w.value) + (hit.value ? 15 : -15);
-                nv = (nv < 0) ? 0 : (nv > 100 ? 100 : nv);
-                std::snprintf(pay, sizeof(pay), "%d", nv);
-            } else if (w.kind == core::A2uiWidgetKind::Segmented) {
-                std::snprintf(pay, sizeof(pay), "%u", static_cast<unsigned>(hit.value));
-            } else {
-                core::copyCString(w.value ? "0" : "1", pay, sizeof(pay));
-            }
-            postAndSync(act, pay, nowMs);
-        }
-    } else if (hit.kind == OrbHitKind::CardButton && hit.index >= 0 &&
-               hit.index < static_cast<int8_t>(gSurface.buttonCount)) {
-        const auto& b = gSurface.buttons[hit.index];
-        if (b.disabled) return;
-        if (std::strcmp(b.id, "local:dismiss") == 0) {
-            char diag[64];
-            gWifi.formatDiag(diag, sizeof(diag));
-            if (gEspNow.dismissActiveMicroMessage(nowMs, gMuted, diag, gSurface)) {
-                gSurface.theme = gCurrentTheme;
-                gViewIdx = 0;
-            }
-        } else if (std::strcmp(gSurface.surfaceId, "espnow_question") == 0 &&
-                   std::strncmp(b.id, "opt:", 4) == 0) {
-            if (gEspNow.answerActiveQuestion(static_cast<uint8_t>(b.id[4] - '0'), nowMs)) {
-                gAudio.playChimeByName("done");
-                buildLocalOnboarding(++gLocalRev);
-                gViewIdx = 0;
-            }
-        } else {
-            postAndSync(b.id, b.label, nowMs);
-        }
+    // 2. Active Question (never blocked by Studio preview or baked screens!)
+    const bool questionActive = gEspNow.isQuestionActive(nowMs) ||
+                                (std::strcmp(gSurface.surfaceId, "swarm_question") == 0);
+    if (questionActive) {
+        ctx.activeView = "card";
+        gRenderer.render(gDisplay, gSurface, ctx, nowMs);
+        return;
     }
+
+    // DimWatch auto-face stays minimal when idle on battery
+    if (gPowerSnap.mode == core::OrbPowerMode::DimWatch) {
+        gRenderer.render(gDisplay, gSurface, ctx, nowMs);
+        return;
+    }
+
+    // 3. Live Studio Preview
+    if (gStudioPreviewActive && gStudioPreviewScreen.elementCount > 0u) {
+        gStudioRenderer.render(gDisplay, gStudioPreviewScreen, gSurface, ctx, nowMs);
+        return;
+    }
+
+    // 4. Baked Studio Screens (Flash rodata)
+#if ORB_STUDIO_BAKED_ENABLED
+    if (orb_studio::BAKED_COUNT > 0u) {
+        gStudioRenderer.render(gDisplay, orb_studio::kBakedScreens[gBakedScreenIdx % orb_studio::BAKED_COUNT],
+                               gSurface, ctx, nowMs);
+        return;
+    }
+#endif
+
+    // 5. Built-in 5 Orb Views
+    gRenderer.render(gDisplay, gSurface, ctx, nowMs);
 }
 
 } // namespace
@@ -380,19 +352,17 @@ void setup() {
 void loop() {
     const uint32_t nowMs = millis();
     pollUsbSerial(nowMs);
+    auto actCtx = makeActionCtx();
 
     if ((nowMs - gLastPmicPollMs) >= PMIC_POLL_INTERVAL_MS) {
         gLastPmicPollMs = nowMs;
         gPmicStatus = gPmic.poll();
         if (gRtc.isReady()) gRtcNow = gRtc.read();
         if (gPmicStatus.pwrShort) {
-            gPower.noteActivity(nowMs);
-            gViewIdx = (gViewIdx + 1u) % core::ORB_VIEW_COUNT;
-            gAudio.playTap();
-            postAndSync("view", core::orbViewName(gViewIdx), nowMs);
+            gPower.noteActivity(nowMs); gAudio.playTap();
+            orbinput::advanceView(actCtx, 1, nowMs);
         } else if (gPmicStatus.pwrLong) {
-            gPower.noteActivity(nowMs);
-            gViewIdx = 3; // Quick jump to watch view
+            gPower.noteActivity(nowMs); gViewIdx = 3;
             postAndSync("view", core::orbViewName(gViewIdx), nowMs);
         }
     }
@@ -401,20 +371,17 @@ void loop() {
         gSuppressWakeTap = true;
         gPower.noteActivity(nowMs);
     }
-    if (const OrbTouchEvent tev = gTouch.poll(nowMs); tev.valid) handleTouchEvent(tev, nowMs);
+    if (const OrbTouchEvent tev = gTouch.poll(nowMs); tev.valid) {
+        orbinput::handleTouchEvent(actCtx, tev, nowMs);
+    }
 
     const core::ButtonEvent bev = gBootBtn.update(orb::isBootButtonHigh(), nowMs);
     if (bev == core::ButtonEvent::SingleClick) {
-        gPower.noteActivity(nowMs);
-        gViewIdx = (gViewIdx + 1u) % core::ORB_VIEW_COUNT;
-        gAudio.playTap();
-        postAndSync("view", core::orbViewName(gViewIdx), nowMs);
+        gPower.noteActivity(nowMs); gAudio.playTap();
+        orbinput::advanceView(actCtx, 1, nowMs);
     } else if (bev == core::ButtonEvent::DoubleClick) {
         gPower.noteActivity(nowMs);
-        gMuted = !gMuted;
-        gAudio.setMuted(gMuted);
-        gSurface.muted = gMuted;
-        postAndSync("mute", gMuted ? "1" : "0", nowMs);
+        orbinput::toggleMute(actCtx, nowMs);
     }
 
     const bool alertActive = gEspNow.isIdentifyActive(nowMs) || core::isIdentifySurface(gSurface) ||
@@ -428,8 +395,7 @@ void loop() {
 
     if (!gUsingWifi && gWifi.isConfigured() &&
         static_cast<int32_t>(nowMs - gEspNowFallbackUntilMs) >= 0) {
-        gUsingWifi = true;
-        gWifiFailures = 0;
+        gUsingWifi = true; gWifiFailures = 0;
     }
 
     if (gUsingWifi) {
@@ -442,11 +408,9 @@ void loop() {
             applyWifiSync(gScratchSurface, gSyncExtras, nowMs);
         } else if (st == OrbWifiSync::PollStatus::Failed) {
             if (++gWifiFailures >= WIFI_MAX_FAILURES) {
-                gWifiFailures = 0;
-                gUsingWifi = false;
+                gWifiFailures = 0; gUsingWifi = false;
                 gEspNowFallbackUntilMs = nowMs + WIFI_RETRY_BACKOFF_MS;
-                gWifi.disconnect();
-                gEspNow.restoreChannel(orb::SWARM_WIFI_CHANNEL);
+                gWifi.disconnect(); gEspNow.restoreChannel(orb::SWARM_WIFI_CHANNEL);
                 if (!gEspNow.hasReceivedTraffic()) buildLocalOnboarding(++gLocalRev);
             }
         }
@@ -455,13 +419,9 @@ void loop() {
         gWifi.formatDiag(diag, sizeof(diag));
         const char* chime = nullptr;
         if (gEspNow.pollPackets(nowMs, gMuted, diag, gScratchSurface, chime)) {
-            gScratchSurface.theme = gCurrentTheme;
-            gSurface = gScratchSurface;
+            gScratchSurface.theme = gCurrentTheme; gSurface = gScratchSurface;
             if (gSurface.layout == core::A2uiLayout::Card) gViewIdx = 2;
-            if (chime) {
-                gPower.noteActivity(nowMs);
-                gAudio.playChimeByName(chime);
-            }
+            if (chime) { gPower.noteActivity(nowMs); gAudio.playChimeByName(chime); }
         }
         gEspNow.sendHelloIfDue(nowMs);
     }
@@ -480,20 +440,10 @@ void loop() {
 
     if (gPowerSnap.displayOn && (nowMs - gLastRenderMs) >= RENDER_INTERVAL_MS) {
         gLastRenderMs = nowMs;
-        if (gEspNow.isIdentifyActive(nowMs) || core::isIdentifySurface(gSurface)) {
-            gRenderer.renderIdentifyOverlay(gDisplay, gSelfMac, gEspNow.slot(), nowMs);
-        } else {
-            OrbRenderContext ctx;
-            ctx.activeView = (gPowerSnap.mode == core::OrbPowerMode::DimWatch) ? "watch" : core::orbViewName(gViewIdx);
-            ctx.linkBadge = currentLinkBadge(); ctx.powerMode = core::orbPowerModeName(gPowerSnap.mode);
-            ctx.usbPresent = gPmicStatus.usbPresent; ctx.charging = gPmicStatus.charging;
-            ctx.battPct = gPmicStatus.battPct; ctx.battMv = gPmicStatus.battMv;
-            ctx.brightnessPct = gDisplay.brightness(); ctx.volumePct = gAudio.speakerGain();
-            ctx.rssi = gWifi.rssi(); ctx.uptimeSec = nowMs / 1000u; ctx.bootCount = gBootCount;
-            ctx.freeHeap = ESP.getFreeHeap(); ctx.freePsram = ESP.getFreePsram(); ctx.rtc = gRtcNow;
-            gRenderer.render(gDisplay, gSurface, ctx, nowMs);
+        renderCurrentFrame(nowMs);
+        if (const OrbTouchEvent tev2 = gTouch.poll(millis()); tev2.valid) {
+            orbinput::handleTouchEvent(actCtx, tev2, millis());
         }
-        if (const OrbTouchEvent tev2 = gTouch.poll(millis()); tev2.valid) handleTouchEvent(tev2, millis());
     }
     delay(2);
 }

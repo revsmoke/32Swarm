@@ -30,6 +30,7 @@ import {
   type DeviceServicesContext,
 } from "./serverDevices.js";
 import { SwarmStore } from "./store.js";
+import { StudioService } from "./studioService.js";
 import { SuperBoardSyncTracker } from "./superBoardSync.js";
 import { SwarmRosterService } from "./swarmRoster.js";
 import { WifiCommandQueue } from "./wifiCommandQueue.js";
@@ -45,6 +46,7 @@ export interface CompanionServerOptions {
   configPath?: string;
   mcpClientsPath?: string;
   rosterPath?: string;
+  studioDir?: string;
   repoRoot?: string;
   logDir?: string;
   networkAdmin?: NetworkAdminService;
@@ -152,14 +154,21 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
     setDemoRunning: (run) => { if (run) demo.start(); else demo.stop(); },
     ...(logger ? { logger } : {}),
   });
+  const studio = new StudioService({
+    repoRoot,
+    ...(options.studioDir ? { studioDir: options.studioDir } : {}),
+    ...(logger ? { logger } : {}),
+  });
   const orb = new OrbAgentHarness({
     store, questions, roster, tts: cydTts, dispatch: dispatchCommand,
+    getStudioRev: () => studio.getStudioRev(),
+    onStudioClear: () => studio.clearOrbPreview(),
     ...(logger ? { logger } : {}),
   });
 
   const deviceCtx: DeviceServicesContext = {
     store, demo, transport, commandTransport, networkAdmin, mcpClients, boardFlasher,
-    roster, questions, cyd, orb, superSync, wifiCommandQueue, postFlashTimers,
+    roster, questions, cyd, orb, studio, superSync, wifiCommandQueue, postFlashTimers,
     repoRoot, getBoundPort: () => boundPort, allowLan,
     ...(options.logDir ? { logDir: options.logDir } : {}),
     ...(logger ? { logger } : {}),
@@ -212,6 +221,7 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
   const unsubRoster = roster.subscribe(() => broadcastSnapshot());
   const unsubCyd = cyd.subscribe(() => broadcastSnapshot());
   const unsubOrb = orb.subscribe(() => broadcastSnapshot());
+  const unsubStudio = studio.subscribe(() => broadcastSnapshot());
   const unsubStore = store.subscribe((ev) => {
     if (ev.kind === "event" && ev.activityEvent) {
       logger?.(formatActivityLog(ev.activityEvent));
@@ -415,6 +425,7 @@ export function createCompanionServer(options: CompanionServerOptions): Companio
       unsubRoster();
       unsubCyd();
       unsubOrb();
+      unsubStudio();
       unsubStore();
       cyd.dispose();
       orb.dispose();

@@ -24,18 +24,20 @@ export type OrbView = "orb" | "swarm" | "card" | "watch" | "deck" | "detail";
 export type OrbPowerState = "ACTIVE" | "WATCH" | "SLEEP";
 
 export interface OrbBatteryState { pct: number; mv: number; charging: boolean; usb: boolean; }
-export interface OrbSyncPayload extends CydSyncPayload { serverEpoch: number; brightness: number; orbView: OrbView; }
+export interface OrbSyncPayload extends CydSyncPayload { serverEpoch: number; brightness: number; orbView: OrbView; studioRev: number; }
 export interface OrbCommanderStatus {
   online: boolean; mac: string; rssi: number; lastSeenMs: number; view: OrbView;
   theme: A2uiTheme; powerState: OrbPowerState; brightness: number; battery: OrbBatteryState;
   muted: boolean; voiceEnabled: boolean; chimesEnabled: boolean; chimeId: number; chime: CydChimeKind;
   audioId: number; audioLen: number; speakerGain: number; stackCount: number; stackIndex: number;
+  studioRev: number;
   diagnostics: CydDiagnosticsState; tiles: CydTile[]; activeSurface: CydA2uiSurface;
   commentary: Array<{ text: string; timestampMs: number }>; lastAction: CydActionEvent | null;
 }
 export interface OrbHarnessDeps {
   store: SwarmStore; questions: QuestionManager; roster: SwarmRosterService;
   tts: CydTtsAudioEngine; dispatch: (cmd: DaemonCommand) => void;
+  getStudioRev?: () => number; onStudioClear?: () => void;
   logger?: (line: string) => void; now?: () => number;
 }
 export interface OrbSyncQuery extends CydDiagnosticsSample {
@@ -83,6 +85,8 @@ export class OrbAgentHarness {
   private readonly roster: SwarmRosterService;
   private readonly tts: CydTtsAudioEngine;
   private readonly dispatch: (cmd: DaemonCommand) => void;
+  private readonly getStudioRev: () => number;
+  private readonly onStudioClear: (() => void) | undefined;
   private readonly logger: ((line: string) => void) | undefined;
   private readonly now: () => number;
   private readonly diagnostics = new CydDiagnosticsTracker();
@@ -122,6 +126,8 @@ export class OrbAgentHarness {
     this.roster = deps.roster;
     this.tts = deps.tts;
     this.dispatch = deps.dispatch;
+    this.getStudioRev = deps.getStudioRev ?? (() => 0);
+    this.onStudioClear = deps.onStudioClear;
     this.logger = deps.logger;
     this.now = deps.now ?? (() => Date.now());
     this.lastSurfaceKey = this.surfaceFingerprint(this.buildActiveSurface());
@@ -360,6 +366,7 @@ export class OrbAgentHarness {
       chimeId: this.chimeId, chime: this.chime, audioId: this.audioId, audioLen: this.audioLen,
       muted: this.muted, speakerGain: this.speakerGain, calibrateSeq: 0,
       serverEpoch: Math.floor(nowMs / 1000), brightness: this.brightness, orbView: deriveOrbView(surface.surfaceId),
+      studioRev: this.getStudioRev(),
     };
   }
 
@@ -377,7 +384,9 @@ export class OrbAgentHarness {
 
     const activeInbox = this.inbox.active(this.now());
     const activeQ = this.questions.getActiveQuestion();
-    if (activeQ && (event.surfaceId === "swarm_question" || event.actionId.startsWith("opt:") || event.actionId === "cancel")) {
+    if (event.actionId === "studio:clear") {
+      this.onStudioClear?.(); this.bump();
+    } else if (activeQ && (event.surfaceId === "swarm_question" || event.actionId.startsWith("opt:") || event.actionId === "cancel")) {
       if (event.actionId === "cancel") {
         this.questions.resolveQuestion(activeQ.id, { cancelled: true, via: "wifi", answeredBy: "Swarm Orb" }, this.store, this.dispatch);
       } else if (event.actionId.startsWith("opt:")) {
@@ -398,6 +407,11 @@ export class OrbAgentHarness {
         this.clearCustomSurface(event, false);
         this.triggerChime("ack");
       }
+    } else if (event.actionId === "view:next") {
+      const cycle: OrbView[] = ["orb", "swarm", "watch", "deck"];
+      const idx = cycle.indexOf(this.view);
+      this.view = cycle[(idx + 1) % cycle.length]!;
+      this.inspectedTarget = null; this.bump();
     } else if (event.actionId === "view" || event.actionId.startsWith("view:") || event.actionId.startsWith("tab:")) {
       const next = event.actionId === "view"
         ? String(event.payload?.text ?? event.payload?.value ?? "").trim().toLowerCase()
@@ -453,7 +467,7 @@ export class OrbAgentHarness {
       battery: { ...this.battery }, muted: this.muted, voiceEnabled: this.voiceEnabled,
       chimesEnabled: this.chimesEnabled, chimeId: this.chimeId, chime: this.chime,
       audioId: this.audioId, audioLen: this.audioLen, speakerGain: this.speakerGain,
-      stackCount: this.inbox.count(), stackIndex: this.inbox.index(),
+      stackCount: this.inbox.count(), stackIndex: this.inbox.index(), studioRev: this.getStudioRev(),
       diagnostics: this.diagnostics.snapshot(), tiles: collectSwarmTiles(this.store),
       activeSurface, commentary: [...this.commentary],
       lastAction: this.lastAction ? { ...this.lastAction } : null,

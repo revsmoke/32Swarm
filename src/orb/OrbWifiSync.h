@@ -6,6 +6,7 @@
 #include "A2uiMicro.h"
 #include "OrbAudio.h"
 #include "OrbGeometry.h"
+#include "OrbStudioTypes.h"
 
 struct OrbSyncTelemetry {
     uint8_t battPct = 100;
@@ -55,6 +56,8 @@ public:
                         bool forceImmediate = false);
 
     bool fetchAndPlayAudio(uint32_t audioId, uint32_t expectedLen, OrbAudio& audio);
+
+    bool fetchStudioScreen(core::OrbStudioScreen& out, uint32_t* outRev = nullptr);
 
     bool postAction(const uint8_t selfMac[6],
                     const char* surfaceId,

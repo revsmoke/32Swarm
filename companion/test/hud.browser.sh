@@ -349,8 +349,8 @@ MCP_CHECK=$(playwright-cli -s="$SESSION" eval "() => ({
 })")
 echo "$MCP_CHECK"
 echo "$MCP_CHECK" | grep -q '/mcp'
-echo "$MCP_CHECK" | grep -q 'CONNECTED (23 tools)'
-echo "$MCP_CHECK" | grep -q '"toolCount": 23'
+echo "$MCP_CHECK" | grep -q 'CONNECTED (25 tools)'
+echo "$MCP_CHECK" | grep -q '"toolCount": 25'
 
 echo "[hud-e2e] Verifying Phase 19 remote Wi-Fi C3 card & teal WI-FI badge (using auto-generated Bearer token)..."
 AUTO_TOKEN=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).token || "")' "$TEMP_NET_CFG")

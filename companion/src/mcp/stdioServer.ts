@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { SWARM_MOODS } from "../protocol.js";
+import { STUDIO_DEVICE_IDS } from "../studioTypes.js";
 
 const BASE_URL = (process.env.SWARM_URL ?? process.env.SWARM_FACES_URL ?? "http://127.0.0.1:4242").replace(/\/+$/, "");
 const MoodEnum = z.enum(SWARM_MOODS);
@@ -265,9 +266,39 @@ server.registerResource("roster", "swarm://roster", { title: "Dynamic Swarm Rost
   contents: [{ uri: uri.href, mimeType: "application/json", text: JSON.stringify(await daemonFetch("/api/swarm/roster"), null, 2) }],
 }));
 
+server.registerTool(
+  "swarm_studio_get_project",
+  {
+    title: "Get 32Swarm Face Studio Project",
+    description: "Returns the saved 32Swarm Face Studio layout project and lint summary for a device profile.",
+    inputSchema: { deviceId: z.enum(STUDIO_DEVICE_IDS).default("orb_amoled_175") },
+    outputSchema: AnyObj,
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  async (args) => asToolRes(await daemonFetch(`/api/studio/project/${encodeURIComponent(args.deviceId)}`)),
+);
+
+server.registerTool(
+  "swarm_studio_push_preview",
+  {
+    title: "Push Live Studio Preview to Swarm Orb",
+    description: "Activates or clears live Face Studio preview on the physical 1.75\" Swarm Orb AMOLED.",
+    inputSchema: { screenId: z.string().max(24).optional(), clear: z.boolean().optional() },
+    outputSchema: AnyObj,
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  async (args) => asToolRes(await daemonFetch("/api/studio/preview/orb", "POST", args)),
+);
+
 server.registerResource("cyd", "swarm://cyd", { title: "CYD 2.8\" Mobile Commander", mimeType: "application/json" }, async (uri) => ({
   contents: [{ uri: uri.href, mimeType: "application/json", text: JSON.stringify(await daemonFetch("/api/cyd/status"), null, 2) }],
 }));
+
+for (const deviceId of STUDIO_DEVICE_IDS) {
+  server.registerResource(`studio-${deviceId}`, `swarm://studio/${deviceId}`, { title: `32Swarm Face Studio (${deviceId})`, mimeType: "application/json" }, async (uri) => ({
+    contents: [{ uri: uri.href, mimeType: "application/json", text: JSON.stringify(await daemonFetch(`/api/studio/project/${deviceId}`), null, 2) }],
+  }));
+}
 
 const transport = new StdioServerTransport();
 await server.connect(transport);

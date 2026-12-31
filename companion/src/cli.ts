@@ -10,6 +10,8 @@ const host = process.env.HOST ?? (allowLan ? "0.0.0.0" : "127.0.0.1");
 const port = Number.parseInt(process.env.PORT ?? "4242", 10) || 4242;
 const serialPort = process.env.CONDUCTOR_PORT?.trim() || "auto";
 const authToken = process.env.SWARM_AUTH_TOKEN?.trim() || undefined;
+const studioDir = process.env.SWARM_STUDIO_DIR?.trim() || undefined;
+const repoRoot = process.env.SWARM_REPO_ROOT?.trim() || undefined;
 const notifyOnPing = process.env.LORA_NOTIFY !== "0" && process.platform === "darwin";
 
 const networkAdmin = new NetworkAdminService({ envAuthToken: authToken ?? "" });
@@ -52,6 +54,8 @@ const server = createCompanionServer({
   port,
   allowLan,
   authToken,
+  ...(studioDir ? { studioDir } : {}),
+  ...(repoRoot ? { repoRoot } : {}),
   networkAdmin,
   logger: console.log,
   onRemotePing: notifyMacPing,

@@ -7,10 +7,12 @@ import { corsHeaders, readJsonBody, sendJson } from "./httpUtils.js";
 import { isLoopbackAdminRequest } from "./networkRoutes.js";
 import { isOrbView, type OrbAgentHarness } from "./orbAgentHarness.js";
 import { isAuthorizedBearer } from "./remoteRoutes.js";
+import type { StudioService } from "./studioService.js";
 
 export interface OrbRouteContext {
   orb: OrbAgentHarness;
   cyd?: CydAgentHarness;
+  studio?: StudioService;
   authToken?: string;
 }
 
@@ -79,6 +81,20 @@ export async function handleOrbRoute(
       ...(stack !== undefined ? { stack } : {}),
     });
     sendJson(req, res, 200, payload);
+    return true;
+  }
+
+  if (method === "GET" && pathname === "/api/orb/studio") {
+    if (!isAuthorizedBearer(req, ctx.authToken)) {
+      sendJson(req, res, 401, { error: "Unauthorized" });
+      return true;
+    }
+    const preview = ctx.studio?.getPreview() ?? null;
+    if (!preview) {
+      sendJson(req, res, 404, { error: "No active Studio preview" });
+      return true;
+    }
+    sendJson(req, res, 200, { ok: true, rev: preview.rev, screen: preview.screen });
     return true;
   }
 

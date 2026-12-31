@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="dark" />
+  <title>32Swarm Face Studio</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%2305070a' stroke='%2338bdf8' stroke-width='2'/%3E%3Crect x='8' y='11' width='5' height='9' rx='2' fill='%2338bdf8'/%3E%3Crect x='19' y='11' width='5' height='9' rx='2' fill='%2338bdf8'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/style.css" />
+  <link rel="stylesheet" href="/studio.css" />
+</head>
+<body class="studio-body">
+  <header class="studio-toolbar" aria-label="32Swarm Face Studio Toolbar">
+    <div class="studio-bar-group">
+      <a href="/" class="btn btn-ghost btn-sm">← Mission Control</a>
+      <h1 class="studio-title">Face Studio</h1>
+      <select id="studio-device-select" class="meta-input studio-select" aria-label="Target Device Profile"></select>
+    </div>
+
+    <div class="studio-bar-group">
+      <select id="studio-mood-select" class="meta-input studio-select-sm" aria-label="Preview Mood">
+        <option value="idle">Mood: Idle</option>
+        <option value="thinking">Mood: Thinking</option>
+        <option value="coding">Mood: Coding</option>
+        <option value="needs_input">Mood: Needs Input</option>
+        <option value="done">Mood: Done</option>
+        <option value="error">Mood: Error</option>
+        <option value="sleep">Mood: Sleep</option>
+      </select>
+      <select id="studio-theme-select" class="meta-input studio-select-sm" aria-label="Preview Theme">
+        <option value="console">Theme: Console</option>
+        <option value="amber">Theme: Amber</option>
+        <option value="phosphor">Theme: Phosphor</option>
+        <option value="daylight">Theme: Daylight</option>
+      </select>
+      <select id="studio-power-select" class="meta-input studio-select-sm" aria-label="Preview Power State">
+        <option value="active">Power: Active</option>
+        <option value="dim_watch">Power: Dim Watch</option>
+      </select>
+      <select id="studio-zoom-select" class="meta-input studio-select-sm" aria-label="Canvas Zoom">
+        <option value="physical">1:1 Physical mm</option>
+        <option value="1.25" selected>Zoom: 1.25×</option>
+        <option value="1.5">Zoom: 1.5×</option>
+        <option value="2">Zoom: 2×</option>
+      </select>
+      <select id="studio-snap-select" class="meta-input studio-select-sm" aria-label="Snap Grid">
+        <option value="4" selected>Snap: 4 px</option>
+        <option value="8">Snap: 8 px</option>
+        <option value="0">Snap: Off</option>
+      </select>
+    </div>
+
+    <div class="studio-bar-group">
+      <button id="studio-undo-btn" type="button" class="btn btn-ghost btn-sm" title="Undo (Cmd/Ctrl+Z)">Undo</button>
+      <button id="studio-redo-btn" type="button" class="btn btn-ghost btn-sm" title="Redo (Shift+Cmd/Ctrl+Z)">Redo</button>
+      <button id="studio-preview-btn" type="button" class="btn btn-primary btn-sm">Live Preview on Orb</button>
+      <button id="studio-preview-clear-btn" type="button" class="btn btn-ghost btn-sm" hidden>Clear Preview</button>
+      <button id="studio-export-json-btn" type="button" class="btn btn-ghost btn-sm">JSON</button>
+      <button id="studio-export-yaml-btn" type="button" class="btn btn-ghost btn-sm">YAML</button>
+      <button id="studio-import-btn" type="button" class="btn btn-ghost btn-sm">Import</button>
+      <input id="studio-import-input" type="file" accept=".json,application/json" hidden />
+      <button id="studio-help-btn" type="button" class="btn btn-ghost btn-sm" commandfor="studio-help-dialog" command="show-modal" aria-label="Keyboard shortcuts help">?</button>
+    </div>
+  </header>
+
+  <main class="studio-workspace">
+    <aside class="studio-left" aria-label="Screens and Component Palette">
+      <section class="studio-pane-section">
+        <div class="studio-pane-head">
+          <h2>Screens</h2>
+          <div class="studio-mini-actions">
+            <button id="studio-add-screen-btn" type="button" class="btn btn-ghost btn-sm">+ New</button>
+            <button id="studio-dup-screen-btn" type="button" class="btn btn-ghost btn-sm">Dup</button>
+            <button id="studio-del-screen-btn" type="button" class="btn btn-ghost btn-sm">Del</button>
+          </div>
+        </div>
+        <ul id="studio-screen-list" class="studio-screen-list" role="listbox" aria-label="Project Screens"></ul>
+      </section>
+
+      <section class="studio-pane-section">
+        <div class="studio-pane-head">
+          <h2>Components</h2>
+          <span id="studio-el-count" class="mono-meta tabular-num">0/16</span>
+        </div>
+        <div id="studio-palette" class="studio-palette"></div>
+      </section>
+
+      <section class="studio-pane-section studio-project-footer">
+        <div class="studio-pane-head">
+          <h2>Project</h2>
+          <button id="studio-reset-btn" type="button" class="btn btn-ghost btn-sm">Reset Starter</button>
+        </div>
+        <label class="studio-field">
+          <span class="mono-meta">Name</span>
+          <input id="studio-project-name" class="meta-input" maxlength="48" />
+        </label>
+        <div id="studio-save-status" class="mono-meta studio-save-meta">Ready</div>
+      </section>
+    </aside>
+
+    <section class="studio-stage" aria-label="WYSIWYG Device Canvas">
+      <div class="studio-stage-meta mono-meta tabular-num">
+        <span id="studio-device-spec">466×466 · 266 PPI · 10.47 px/mm</span>
+        <span id="studio-selection-readout">Select an element to edit</span>
+      </div>
+      <div id="studio-bezel" class="studio-bezel circle">
+        <canvas id="studio-canvas" class="studio-canvas" width="466" height="466" tabindex="0" aria-label="Interactive device layout canvas. Use arrow keys to move the selected element."></canvas>
+      </div>
+      <div id="studio-status-banner" class="studio-status-banner mono-meta" role="status" aria-live="polite" hidden></div>
+    </section>
+
+    <aside class="studio-right" aria-label="Inspector, Linter and Firmware Bake">
+      <section class="studio-pane-section">
+        <div class="studio-pane-head">
+          <h2>Inspector</h2>
+          <button id="studio-delete-el-btn" type="button" class="btn btn-ghost btn-sm" disabled>Delete</button>
+        </div>
+        <div id="studio-inspector-body" class="studio-inspector-body"></div>
+      </section>
+
+      <section class="studio-pane-section">
+        <div class="studio-pane-head">
+          <h2>Ergonomic Linter</h2>
+          <span id="studio-lint-badge" class="mono-meta tabular-num">0 issues</span>
+        </div>
+        <ul id="studio-lint-list" class="studio-lint-list"></ul>
+      </section>
+
+      <section id="studio-bake-section" class="studio-pane-section">
+        <div class="studio-pane-head">
+          <h2>Firmware Bake &amp; Flash</h2>
+          <button id="studio-refresh-usb-btn" type="button" class="btn btn-ghost btn-sm">Refresh USB</button>
+        </div>
+        <label class="studio-field">
+          <span class="mono-meta">Orb USB Port</span>
+          <select id="studio-usb-select" class="meta-input" aria-label="Orb USB Serial Port"></select>
+        </label>
+        <div class="studio-bake-actions">
+          <button id="studio-bake-btn" type="button" class="btn btn-sm">Bake Header</button>
+          <button id="studio-bake-flash-btn" type="button" class="btn btn-primary btn-sm">Bake &amp; Flash</button>
+          <button id="studio-unbake-btn" type="button" class="btn btn-ghost btn-sm">Unbake</button>
+        </div>
+        <div id="studio-flash-progress" class="studio-flash-progress" hidden>
+          <div class="studio-flash-head mono-meta tabular-num">
+            <span id="studio-flash-phase">Idle</span>
+            <span id="studio-flash-pct">0%</span>
+          </div>
+          <div class="studio-flash-track"><div id="studio-flash-bar" class="studio-flash-bar"></div></div>
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <dialog id="studio-help-dialog" class="studio-dialog" aria-labelledby="studio-help-title">
+    <div class="studio-dialog-head">
+      <h2 id="studio-help-title">Studio Keyboard Shortcuts</h2>
+      <button type="button" class="btn btn-ghost btn-sm" commandfor="studio-help-dialog" command="close">Close</button>
+    </div>
+    <ul class="studio-shortcut-list mono-meta">
+      <li><span>Arrow Keys</span><span>Nudge selected element 1 px</span></li>
+      <li><span>Shift + Arrow</span><span>Nudge selected element 10 px</span></li>
+      <li><span>Delete / Backspace</span><span>Delete selected element</span></li>
+      <li><span>Escape</span><span>Cancel active drag/resize or deselect</span></li>
+      <li><span>Cmd/Ctrl + Z</span><span>Undo</span></li>
+      <li><span>Shift + Cmd/Ctrl + Z</span><span>Redo</span></li>
+      <li><span>?</span><span>Open this shortcuts dialog</span></li>
+    </ul>
+  </dialog>
+
+  <div id="studio-live-region" class="visually-hidden" aria-live="polite"></div>
+  <script type="module" src="/studio/studio-app.js"></script>
+</body>
+</html>

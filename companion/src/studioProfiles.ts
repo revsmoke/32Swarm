@@ -1,0 +1,230 @@
+import type {
+  StudioDeviceId,
+  StudioDeviceProfile,
+  StudioProjectDoc,
+  StudioScreen,
+} from "./studioTypes.js";
+
+const ORB_STARTER_SCREENS: StudioScreen[] = [
+  {
+    id: "orb",
+    name: "Orb Core",
+    builtIn: true,
+    swipeNav: true,
+    bg: "black",
+    elements: [
+      { id: "batt_arc", kind: "arc", x: 9, y: 9, w: 448, h: 448, radius: 224, startDeg: 210, endDeg: 330, thickness: 8, accent: "emerald", binding: "battery", interactive: false },
+      { id: "orbit_ring", kind: "orbital_ring", x: 47, y: 47, w: 372, h: 372, radius: 186, accent: "cyan", binding: "tiles", interactive: true },
+      { id: "core_face", kind: "face", x: 145, y: 112, w: 176, h: 116, accent: "cyan", binding: "mood", interactive: false },
+      { id: "headline", kind: "text", x: 108, y: 238, w: 250, h: 28, label: "Swarm Ready", textSize: 2, accent: "white", binding: "headline", interactive: false },
+      { id: "subtext", kind: "text", x: 108, y: 274, w: 250, h: 20, label: "4 live nodes", textSize: 1, accent: "cyan", binding: "subtext", interactive: false },
+      { id: "btn_brief", kind: "pill_button", x: 92, y: 316, w: 136, h: 58, label: "Brief", actionId: "speak", style: "primary", accent: "cyan", textSize: 2, radius: 26, interactive: true },
+      { id: "btn_mute", kind: "pill_button", x: 238, y: 316, w: 136, h: 58, label: "Mute", actionId: "mute", style: "secondary", accent: "white", textSize: 2, radius: 26, interactive: true },
+      { id: "view_dots", kind: "dots", x: 188, y: 404, w: 90, h: 14, accent: "cyan", interactive: false },
+    ],
+  },
+  {
+    id: "swarm",
+    name: "Swarm Radar",
+    builtIn: true,
+    swipeNav: true,
+    bg: "black",
+    elements: [
+      { id: "radar_title", kind: "text", x: 158, y: 42, w: 150, h: 22, label: "SWARM RADAR", textSize: 1, accent: "cyan", interactive: false },
+      { id: "radar_ring", kind: "radar", x: 75, y: 75, w: 316, h: 316, radius: 158, accent: "cyan", binding: "tiles", interactive: true },
+      { id: "btn_orb", kind: "pill_button", x: 92, y: 322, w: 136, h: 58, label: "Orb", actionId: "view:orb", style: "secondary", accent: "white", textSize: 2, radius: 26, interactive: true },
+      { id: "btn_brief", kind: "pill_button", x: 238, y: 322, w: 136, h: 58, label: "Brief", actionId: "speak", style: "primary", accent: "cyan", textSize: 2, radius: 26, interactive: true },
+      { id: "view_dots", kind: "dots", x: 188, y: 404, w: 90, h: 14, accent: "cyan", interactive: false },
+    ],
+  },
+  {
+    id: "card",
+    name: "A2UI Card",
+    builtIn: true,
+    swipeNav: true,
+    bg: "theme",
+    elements: [
+      { id: "card_title", kind: "text", x: 133, y: 44, w: 200, h: 24, label: "DEPLOY GATE", textSize: 2, accent: "cyan", binding: "headline", interactive: false },
+      { id: "card_face", kind: "face", x: 88, y: 92, w: 84, h: 74, accent: "emerald", binding: "mood", interactive: false },
+      { id: "card_head", kind: "text", x: 182, y: 102, w: 196, h: 26, label: "Release Ready", textSize: 2, accent: "white", binding: "headline", interactive: false },
+      { id: "card_sub", kind: "text", x: 182, y: 136, w: 196, h: 20, label: "All tests green", textSize: 1, accent: "cyan", binding: "subtext", interactive: false },
+      { id: "kpi_tests", kind: "metric", x: 78, y: 182, w: 146, h: 56, label: "TESTS", sublabel: "100%", accent: "emerald", textSize: 2, radius: 10, interactive: false },
+      { id: "kpi_nodes", kind: "metric", x: 242, y: 182, w: 146, h: 56, label: "NODES", sublabel: "4 LIVE", accent: "cyan", textSize: 2, radius: 10, interactive: false },
+      { id: "btn_ok", kind: "pill_button", x: 92, y: 316, w: 136, h: 58, label: "Ship", actionId: "ship", style: "success", accent: "emerald", textSize: 2, radius: 26, interactive: true },
+      { id: "btn_skip", kind: "pill_button", x: 238, y: 316, w: 136, h: 58, label: "Later", actionId: "dismiss", style: "ghost", accent: "white", textSize: 2, radius: 26, interactive: true },
+      { id: "view_dots", kind: "dots", x: 188, y: 404, w: 90, h: 14, accent: "cyan", interactive: false },
+    ],
+  },
+  {
+    id: "watch",
+    name: "Pocket Watch",
+    builtIn: true,
+    swipeNav: true,
+    bg: "black",
+    elements: [
+      { id: "batt_arc", kind: "arc", x: 9, y: 9, w: 448, h: 448, radius: 224, startDeg: 210, endDeg: 330, thickness: 6, accent: "emerald", binding: "battery", interactive: false },
+      { id: "watch_clock", kind: "clock", x: 83, y: 158, w: 300, h: 78, label: "12:00", textSize: 3, accent: "white", binding: "time", interactive: false },
+      { id: "watch_date", kind: "text", x: 113, y: 246, w: 240, h: 24, label: "THU DEC 31", textSize: 2, accent: "cyan", binding: "date", interactive: false },
+      { id: "watch_link", kind: "text", x: 123, y: 282, w: 220, h: 20, label: "WIFI · 87% USB", textSize: 1, accent: "emerald", binding: "link", interactive: false },
+      { id: "btn_wake", kind: "pill_button", x: 165, y: 326, w: 136, h: 58, label: "Orb", actionId: "view:orb", style: "primary", accent: "cyan", textSize: 2, radius: 26, interactive: true },
+    ],
+  },
+  {
+    id: "deck",
+    name: "Orb Deck",
+    builtIn: true,
+    swipeNav: true,
+    bg: "black",
+    elements: [
+      { id: "deck_title", kind: "text", x: 158, y: 40, w: 150, h: 24, label: "ORB DECK", textSize: 2, accent: "cyan", interactive: false },
+      { id: "bri_step", kind: "stepper", x: 74, y: 84, w: 318, h: 58, label: "BRI", actionId: "brightness", accent: "amber", textSize: 2, radius: 18, step: 15, binding: "brightness", interactive: true },
+      { id: "vol_step", kind: "stepper", x: 74, y: 154, w: 318, h: 58, label: "VOL", actionId: "widget:speakerGain", accent: "cyan", textSize: 2, radius: 18, step: 15, binding: "volume", interactive: true },
+      { id: "btn_theme", kind: "pill_button", x: 78, y: 224, w: 310, h: 54, label: "THEME: CONSOLE >", actionId: "theme", style: "secondary", accent: "emerald", textSize: 2, radius: 18, binding: "theme", interactive: true },
+      { id: "btn_mute", kind: "pill_button", x: 92, y: 292, w: 136, h: 58, label: "Mute", actionId: "mute", style: "secondary", accent: "white", textSize: 2, radius: 24, interactive: true },
+      { id: "btn_chime", kind: "pill_button", x: 238, y: 292, w: 136, h: 58, label: "Chime", actionId: "chime", style: "primary", accent: "cyan", textSize: 2, radius: 24, interactive: true },
+      { id: "health_txt", kind: "text", x: 108, y: 368, w: 250, h: 20, label: "BATT 87% USB · WIFI", textSize: 1, accent: "white", binding: "health", interactive: false },
+    ],
+  },
+];
+
+const CYD_STARTER_SCREENS: StudioScreen[] = [
+  {
+    id: "face",
+    name: "CYD Commander",
+    builtIn: true,
+    swipeNav: false,
+    bg: "theme",
+    elements: [
+      { id: "hdr", kind: "text", x: 12, y: 10, w: 296, h: 18, label: "32SWARM COMMANDER", textSize: 1, accent: "cyan", interactive: false },
+      { id: "face", kind: "face", x: 90, y: 36, w: 140, h: 90, accent: "cyan", binding: "mood", interactive: false },
+      { id: "headline", kind: "text", x: 20, y: 134, w: 280, h: 22, label: "All Systems Nominal", textSize: 2, accent: "white", binding: "headline", interactive: false },
+      { id: "btn_speak", kind: "pill_button", x: 16, y: 186, w: 136, h: 42, label: "Brief Me", actionId: "speak", style: "primary", accent: "cyan", textSize: 2, radius: 10, interactive: true },
+      { id: "btn_mute", kind: "pill_button", x: 168, y: 186, w: 136, h: 42, label: "Mute", actionId: "mute", style: "secondary", accent: "white", textSize: 2, radius: 10, interactive: true },
+    ],
+  },
+];
+
+const HELTEC_STARTER_SCREENS: StudioScreen[] = [
+  {
+    id: "super",
+    name: "Super-Node OLED",
+    builtIn: true,
+    swipeNav: false,
+    bg: "black",
+    elements: [
+      { id: "hdr", kind: "text", x: 4, y: 3, w: 120, h: 10, label: "SUPER-CND", textSize: 1, accent: "white", binding: "link", interactive: false },
+      { id: "face", kind: "face", x: 34, y: 16, w: 60, h: 28, accent: "white", binding: "mood", interactive: false },
+      { id: "sub", kind: "text", x: 4, y: 48, w: 120, h: 12, label: "4 NODES LIVE", textSize: 1, accent: "white", binding: "subtext", interactive: false },
+    ],
+  },
+];
+
+const C3_STARTER_SCREENS: StudioScreen[] = [
+  {
+    id: "c3_face",
+    name: "0.42 C3 Face",
+    builtIn: true,
+    swipeNav: false,
+    bg: "black",
+    elements: [
+      { id: "face", kind: "face", x: 12, y: 4, w: 48, h: 22, accent: "white", binding: "mood", interactive: false },
+      { id: "lbl", kind: "text", x: 2, y: 28, w: 68, h: 10, label: "Face #1", textSize: 1, accent: "white", binding: "headline", interactive: false },
+    ],
+  },
+];
+
+export const DEVICE_PROFILES: Record<StudioDeviceId, StudioDeviceProfile> = {
+  orb_amoled_175: {
+    deviceId: "orb_amoled_175",
+    name: 'Swarm Orb 1.75" AMOLED',
+    width: 466,
+    height: 466,
+    shape: "circle",
+    radius: 233,
+    safeRadius: 215,
+    safePad: 18,
+    ppi: 266,
+    pxPerMm: 10.47,
+    minTouchPx: 52,
+    hasTouch: true,
+    swipeNav: true,
+    colorMode: "rgb565_amoled",
+    supportsLivePreview: true,
+    supportsBake: true,
+    allowedKinds: [
+      "face", "arc", "orbital_ring", "pill_button", "stepper",
+      "text", "metric", "clock", "radar", "toggle", "panel", "dots", "slider",
+    ],
+    starterScreens: ORB_STARTER_SCREENS,
+  },
+  cyd_28_commander: {
+    deviceId: "cyd_28_commander",
+    name: 'CYD 2.8" Commander',
+    width: 320,
+    height: 240,
+    shape: "rect",
+    safePad: 6,
+    ppi: 142,
+    pxPerMm: 5.59,
+    minTouchPx: 28,
+    hasTouch: true,
+    swipeNav: false,
+    colorMode: "rgb565_tft",
+    supportsLivePreview: false,
+    supportsBake: false,
+    allowedKinds: ["face", "pill_button", "stepper", "text", "metric", "toggle", "panel", "slider"],
+    starterScreens: CYD_STARTER_SCREENS,
+  },
+  heltec_v4_super: {
+    deviceId: "heltec_v4_super",
+    name: "Heltec V4.3 Super-Node",
+    width: 128,
+    height: 64,
+    shape: "rect",
+    safePad: 2,
+    ppi: 150,
+    pxPerMm: 5.91,
+    minTouchPx: 0,
+    hasTouch: false,
+    swipeNav: false,
+    colorMode: "mono_1bit",
+    supportsLivePreview: false,
+    supportsBake: false,
+    allowedKinds: ["face", "text", "metric", "panel", "dots"],
+    starterScreens: HELTEC_STARTER_SCREENS,
+  },
+  esp32c3_oled: {
+    deviceId: "esp32c3_oled",
+    name: '0.42" C3 Swarm Face',
+    width: 72,
+    height: 40,
+    shape: "rect",
+    safePad: 1,
+    ppi: 196,
+    pxPerMm: 7.72,
+    minTouchPx: 0,
+    hasTouch: false,
+    swipeNav: false,
+    colorMode: "mono_1bit",
+    supportsLivePreview: false,
+    supportsBake: false,
+    allowedKinds: ["face", "text", "metric", "panel"],
+    starterScreens: C3_STARTER_SCREENS,
+  },
+};
+
+export function createStarterProject(deviceId: StudioDeviceId, nowMs = Date.now()): StudioProjectDoc {
+  const profile = DEVICE_PROFILES[deviceId];
+  const screens = structuredClone(profile.starterScreens);
+  return {
+    schemaVersion: 1,
+    deviceId,
+    name: `${profile.name} Studio`,
+    updatedMs: nowMs,
+    activeScreenId: screens[0]?.id ?? "main",
+    previewMood: "idle",
+    previewTheme: "console",
+    previewPower: "active",
+    screens,
+  };
+}

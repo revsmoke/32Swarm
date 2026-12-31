@@ -4,6 +4,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { A2UI_WIDGET_CATALOG } from "../a2uiLibrary.js";
 import { formatActivityLog } from "../httpUtils.js";
+import { STUDIO_DEVICE_IDS } from "../studioTypes.js";
 import { collectSystemDiagnostics } from "./diagnostics.js";
 import type { SwarmMcpDeps } from "./swarmMcpServer.js";
 
@@ -179,6 +180,19 @@ export function registerSwarmResourcesAndPrompts(
       ],
     }),
   );
+
+  for (const deviceId of STUDIO_DEVICE_IDS) {
+    server.registerResource(
+      `studio-${deviceId}`,
+      `swarm://studio/${deviceId}`,
+      { title: `32Swarm Face Studio Project (${deviceId})`, mimeType: "application/json" },
+      async (uri) => ({
+        contents: [
+          { uri: uri.href, mimeType: "application/json", text: JSON.stringify(deps.studio.loadProject(deviceId), null, 2) },
+        ],
+      }),
+    );
+  }
 
   // 3 Prompts
   server.registerPrompt(

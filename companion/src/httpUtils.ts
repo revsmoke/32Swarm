@@ -19,7 +19,7 @@ const LOCALHOST_ORIGIN_RE = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 export function corsHeaders(req: IncomingMessage): Record<string, string> {
   const origin = req.headers.origin;
   const headers: Record<string, string> = {
-    "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization",
     Vary: "Origin",
   };
@@ -73,7 +73,12 @@ export async function serveStatic(
   pathname: string,
   res: ServerResponse,
 ): Promise<void> {
-  const relPath = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
+  const relPath =
+    pathname === "/"
+      ? "index.html"
+      : pathname === "/studio" || pathname === "/studio/"
+        ? "studio.html"
+        : pathname.replace(/^\/+/, "");
   const filePath = resolve(publicDir, relPath);
   if (filePath !== publicDir && !filePath.startsWith(publicDir + sep)) {
     res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" });

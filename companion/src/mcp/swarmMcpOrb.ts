@@ -33,7 +33,7 @@ export function registerSwarmOrbTools(server: McpServer, deps: SwarmMcpDeps): vo
         view: z.string(), theme: z.string(), powerState: z.string(), brightness: z.number(),
         battery: AnyObj, muted: z.boolean(), voiceEnabled: z.boolean(), chimesEnabled: z.boolean(),
         chimeId: z.number(), chime: z.string(), audioId: z.number(), audioLen: z.number(),
-        speakerGain: z.number(), stackCount: z.number(), stackIndex: z.number(),
+        speakerGain: z.number(), stackCount: z.number(), stackIndex: z.number(), studioRev: z.number(),
         diagnostics: AnyObj, tiles: z.array(AnyObj), activeSurface: AnyObj,
         commentary: z.array(AnyObj), lastAction: AnyObj.nullable(),
       },

@@ -197,6 +197,8 @@ describe("Phase 17: 32Swarm MCP Server (/mcp) & Built-In MCP Client Manager", ()
       "swarm_remove_node",
       "swarm_send_micro_message",
       "swarm_set_board_state",
+      "swarm_studio_get_project",
+      "swarm_studio_push_preview",
       "swarm_swap_or_assign",
       "swarm_wifi_scan",
     ]);
@@ -214,6 +216,10 @@ describe("Phase 17: 32Swarm MCP Server (/mcp) & Built-In MCP Client Manager", ()
       "swarm://questions",
       "swarm://roster",
       "swarm://status",
+      "swarm://studio/cyd_28_commander",
+      "swarm://studio/esp32c3_oled",
+      "swarm://studio/heltec_v4_super",
+      "swarm://studio/orb_amoled_175",
     ]);
 
     const promptsList = await directClient.listPrompts();
@@ -324,8 +330,8 @@ describe("Phase 17: 32Swarm MCP Server (/mcp) & Built-In MCP Client Manager", ()
       server: { connected: boolean; tools: unknown[]; resources: unknown[]; prompts: unknown[] };
     };
     expect(connBody.server.connected).toBe(true);
-    expect(connBody.server.tools).toHaveLength(23);
-    expect(connBody.server.resources).toHaveLength(11);
+    expect(connBody.server.tools).toHaveLength(25);
+    expect(connBody.server.resources).toHaveLength(15);
     expect(connBody.server.prompts).toHaveLength(3);
 
     // Run tool via /api/mcp-clients/:id/tools/call WITH sendToBoards -> beams straight to OLEDs!

@@ -18,6 +18,8 @@ import { handleRemoteRoute } from "./remoteRoutes.js";
 import { handlePostFlashAutoEnroll, handleRosterRoute } from "./rosterRoutes.js";
 import type { Transport } from "./serialBridge.js";
 import type { SwarmStore } from "./store.js";
+import { handleStudioRoute } from "./studioRoutes.js";
+import type { StudioService } from "./studioService.js";
 import type { SuperBoardSyncTracker } from "./superBoardSync.js";
 import type { SwarmRosterService } from "./swarmRoster.js";
 import type { WifiCommandQueue } from "./wifiCommandQueue.js";
@@ -34,6 +36,7 @@ export interface DeviceServicesContext {
   questions: QuestionManager;
   cyd: CydAgentHarness;
   orb: OrbAgentHarness;
+  studio: StudioService;
   superSync: SuperBoardSyncTracker;
   wifiCommandQueue: WifiCommandQueue;
   postFlashTimers: Set<ReturnType<typeof setTimeout>>;
@@ -80,6 +83,7 @@ export function buildServerSnapshot(ctx: DeviceServicesContext) {
     questions: ctx.questions.listQuestions(),
     cyd: ctx.cyd.getStatus(),
     orb: ctx.orb.getStatus(),
+    studio: ctx.studio.getSummary(),
     events: ctx.store.getEvents(),
     demoRunning: ctx.demo.isRunning(),
     transport: ctx.transport.status(),
@@ -105,15 +109,16 @@ export async function dispatchDeviceRoutes(
     await handleMcpRoute(method, pathname, req, res, {
       store: ctx.store, demo: ctx.demo, transport: ctx.commandTransport,
       networkAdmin: ctx.networkAdmin, questions: ctx.questions, roster: ctx.roster,
-      cyd: ctx.cyd, orb: ctx.orb, superSync: ctx.superSync, nextTick: ctx.nextTick,
+      cyd: ctx.cyd, orb: ctx.orb, studio: ctx.studio, superSync: ctx.superSync, nextTick: ctx.nextTick,
       repoRoot: ctx.repoRoot, port: ctx.getBoundPort(), allowLan: ctx.allowLan,
       ...(ctx.logDir ? { logDir: ctx.logDir } : {}),
       ...(ctx.logger ? { logger: ctx.logger } : {}),
     })
   ) return true;
 
+  if (await handleStudioRoute(method, pathname, req, res, { studio: ctx.studio })) return true;
   if (await handleCydRoute(method, pathname, req, res, { cyd: ctx.cyd, ...(authToken ? { authToken } : {}) })) return true;
-  if (await handleOrbRoute(method, pathname, req, res, { orb: ctx.orb, cyd: ctx.cyd, ...(authToken ? { authToken } : {}) })) return true;
+  if (await handleOrbRoute(method, pathname, req, res, { orb: ctx.orb, cyd: ctx.cyd, studio: ctx.studio, ...(authToken ? { authToken } : {}) })) return true;
   if (await handleQuestionRoute(method, pathname, req, res, { store: ctx.store, questions: ctx.questions, dispatch: ctx.dispatchCommand })) return true;
   if (await handleRosterRoute(method, pathname, req, res, rosterCtx)) return true;
   if (await handleMcpClientRoute(method, pathname, req, res, { mcpClients: ctx.mcpClients, store: ctx.store, transport: ctx.commandTransport, ...(ctx.logger ? { logger: ctx.logger } : {}) })) return true;

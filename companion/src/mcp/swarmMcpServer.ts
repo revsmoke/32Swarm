@@ -8,6 +8,7 @@ import { SWARM_MOODS } from "../protocol.js";
 import type { QuestionManager } from "../questionManager.js";
 import type { Transport } from "../serialBridge.js";
 import type { SwarmStore } from "../store.js";
+import type { StudioService } from "../studioService.js";
 import type { SuperBoardSyncTracker } from "../superBoardSync.js";
 import type { SwarmRosterService } from "../swarmRoster.js";
 import { collectSystemDiagnostics } from "./diagnostics.js";
@@ -16,6 +17,7 @@ import { registerSwarmOrbTools } from "./swarmMcpOrb.js";
 import { registerSwarmQuestionTools } from "./swarmMcpQuestions.js";
 import { registerSwarmResourcesAndPrompts } from "./swarmMcpResources.js";
 import { registerSwarmRosterTools } from "./swarmMcpRoster.js";
+import { registerSwarmStudioTools } from "./swarmMcpStudio.js";
 
 export interface SwarmMcpDeps {
   store: SwarmStore;
@@ -26,6 +28,7 @@ export interface SwarmMcpDeps {
   roster: SwarmRosterService;
   cyd: CydAgentHarness;
   orb: OrbAgentHarness;
+  studio: StudioService;
   superSync: SuperBoardSyncTracker;
   nextTick: () => number;
   repoRoot: string;
@@ -426,6 +429,7 @@ export function createSwarmMcpServer(deps: SwarmMcpDeps): McpServer {
   registerSwarmRosterTools(server, deps);
   registerSwarmCydTools(server, deps);
   registerSwarmOrbTools(server, deps);
+  registerSwarmStudioTools(server, deps);
   registerSwarmResourcesAndPrompts(server, deps, getStatusPayload);
   return server;
 }

@@ -199,6 +199,10 @@ void parseOrbSyncExtras(const char* json, OrbSyncExtras& out) {
             else ok = skipVal(p);
         } else if (std::strcmp(k, "orbView") == 0) {
             ok = (*p == '"') ? parseStr(p, out.orbView, sizeof(out.orbView)) : skipVal(p);
+        } else if (std::strcmp(k, "studioRev") == 0) {
+            uint32_t v = 0;
+            if (parseUint32(p, v)) out.studioRev = v;
+            else ok = skipVal(p);
         } else {
             ok = skipVal(p);
         }

@@ -285,6 +285,24 @@ bool OrbWifiSync::fetchAndPlayAudio(uint32_t audioId, uint32_t expectedLen, OrbA
     return false;
 }
 
+bool OrbWifiSync::fetchStudioScreen(core::OrbStudioScreen& out, uint32_t* outRev) {
+    std::memset(static_cast<void*>(&out), 0, sizeof(out));
+    if (!configured_ || !connected_ || WiFi.status() != WL_CONNECTED) return false;
+    char fullUrl[144];
+    std::snprintf(fullUrl, sizeof(fullUrl), "%s/api/orb/studio", url_);
+
+    String payload;
+    const int code = runHttp(fullUrl, HTTP_TIMEOUT_MS, token_, [&](HTTPClient& http) {
+        const int c = http.GET();
+        if (c == 200) payload = http.getString();
+        return c;
+    });
+    if (code != 200 || payload.length() == 0 || payload.length() > 4096u) {
+        return false;
+    }
+    return core::parseOrbStudioScreenJson(payload.c_str(), out, outRev);
+}
+
 bool OrbWifiSync::postAction(const uint8_t selfMac[6],
                              const char* surfaceId,
                              const char* actionId,

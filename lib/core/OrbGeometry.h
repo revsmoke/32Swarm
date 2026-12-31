@@ -46,6 +46,7 @@ struct OrbSyncExtras {
     uint32_t serverEpoch = 0;
     int16_t brightness = -1;
     char orbView[16] = "";
+    uint32_t studioRev = 0;
 };
 
 int16_t mirrorOrbCoord(int32_t raw);
